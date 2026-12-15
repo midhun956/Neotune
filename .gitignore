@@ -1,15 +1,33 @@
-*.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# Android and Kotlin build output
+.gradle/
+.kotlin/
+build/
+/app/build_old/
+.externalNativeBuild/
+.cxx/
+/captures/
+
+# Local SDK, editors and desktop metadata
 local.properties
+*.iml
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local credentials and signing files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+keystore.properties
+/.aws/
+
+# Python backend caches and its duplicate local archive
+__pycache__/
+*.py[cod]
+.venv/
+/Neotune-Server.zip
