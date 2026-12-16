@@ -1,10 +1,12 @@
 package com.example.neotune
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.serialization.Serializable
 
 sealed interface SearchResultItem
 
+@Immutable
 @Serializable
 data class SongResult(
         val title: String,
@@ -15,6 +17,7 @@ data class SongResult(
         val duration: String? = null,
 ) : SearchResultItem
 
+@Immutable
 @Serializable
 data class ArtistResult(
         val name: String,
@@ -22,6 +25,7 @@ data class ArtistResult(
         val browseId: String?,
 ) : SearchResultItem
 
+@Immutable
 @Serializable
 data class AlbumResult(
         val title: String,
@@ -31,6 +35,7 @@ data class AlbumResult(
         val browseId: String?,
 ) : SearchResultItem
 
+@Immutable
 @Serializable
 data class PlaylistResult(
         val name: String,
@@ -40,6 +45,7 @@ data class PlaylistResult(
         val browseId: String?,
 ) : SearchResultItem
 
+@Immutable
 data class Playlist(
         val name: String,
         val icon: ImageVector? = null,
@@ -48,6 +54,7 @@ data class Playlist(
         val isUserCreated: Boolean = false
 )
 
+@Immutable
 data class ArtistDetails(
         val name: String,
         val description: String?,
@@ -56,6 +63,7 @@ data class ArtistDetails(
         val albums: List<AlbumResult> = emptyList()
 )
 
+@Immutable
 data class AlbumDetails(
         val title: String,
         val description: String?,
@@ -65,6 +73,7 @@ data class AlbumDetails(
         val tracks: List<AlbumTrack> = emptyList()
 )
 
+@Immutable
 data class AlbumTrack(
         val title: String,
         val videoId: String,

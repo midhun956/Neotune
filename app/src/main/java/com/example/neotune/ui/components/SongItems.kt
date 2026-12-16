@@ -1,7 +1,6 @@
 package com.example.neotune.ui.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -25,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.rememberAsyncImagePainter
 import com.example.neotune.AlbumResult
 import com.example.neotune.ArtistResult
 import com.example.neotune.PlaylistResult
@@ -33,7 +31,10 @@ import com.example.neotune.SearchViewModel
 import com.example.neotune.SongOptionsSheet
 import com.example.neotune.SongResult
 import androidx.compose.ui.platform.LocalView
+import com.example.neotune.data.model.CARD_ART_PX
+import com.example.neotune.data.model.ROW_ART_PX
 import com.example.neotune.ui.components.NeotuneHaptics
+import com.example.neotune.ui.utils.ArtworkImage
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,8 +63,9 @@ fun HorizontalSongItem(
                                 .padding(bottom = 8.dp)
         ) {
                 if (song.thumbnailUrl != null) {
-                        Image(
-                                painter = rememberAsyncImagePainter(model = song.thumbnailUrl),
+                        ArtworkImage(
+                                url = song.thumbnailUrl,
+                                basePx = CARD_ART_PX,
                                 contentDescription = song.title,
                                 contentScale = ContentScale.Crop,
                                 modifier =
@@ -104,7 +106,7 @@ fun HorizontalSongItem(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                 }
         }
@@ -134,11 +136,7 @@ fun HorizontalSongItem(
                         isDownloaded = isDownloaded,
                         isDownloading = isDownloading,
                         onDownloadToggle = {
-                            if (isDownloaded) {
-                                viewModel.removeDownload(song.videoId)
-                            } else {
-                                viewModel.downloadSong(song)
-                            }
+                            viewModel.toggleDownload(song)
                         }
                 )
         }
@@ -157,8 +155,9 @@ fun HorizontalAlbumItem(album: AlbumResult, onAlbumClick: (AlbumResult) -> Unit)
                                 .padding(bottom = 8.dp)
         ) {
                 if (album.thumbnailUrl != null) {
-                        Image(
-                                painter = rememberAsyncImagePainter(model = album.thumbnailUrl),
+                        ArtworkImage(
+                                url = album.thumbnailUrl,
+                                basePx = CARD_ART_PX,
                                 contentDescription = album.title,
                                 contentScale = ContentScale.Crop,
                                 modifier =
@@ -199,7 +198,7 @@ fun HorizontalAlbumItem(album: AlbumResult, onAlbumClick: (AlbumResult) -> Unit)
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                 }
         }
@@ -233,8 +232,9 @@ fun SongRowItem(
                                 .padding(vertical = 8.dp)
         ) {
                 if (song.thumbnailUrl != null) {
-                        Image(
-                                painter = rememberAsyncImagePainter(model = song.thumbnailUrl),
+                        ArtworkImage(
+                                url = song.thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = song.title,
                                 contentScale = ContentScale.Crop,
                                 modifier =
@@ -272,7 +272,7 @@ fun SongRowItem(
                         Text(
                                 song.artist ?: "Unknown Artist",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                         )
@@ -301,7 +301,7 @@ fun SongRowItem(
                         Text(
                                 song.duration,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp)
                         )
                 }
@@ -332,13 +332,7 @@ fun SongRowItem(
                         isDownloaded = isDownloaded,
                         isDownloading = isDownloading,
                         onDownloadToggle = {
-                            if (isDownloading) {
-                                viewModel.cancelDownload(song.videoId)
-                            } else if (isDownloaded) {
-                                viewModel.removeDownload(song.videoId)
-                            } else {
-                                viewModel.downloadSong(song)
-                            }
+                            viewModel.toggleDownload(song)
                         }
                 )
         }
@@ -358,8 +352,9 @@ fun AlbumRowItem(album: AlbumResult, onClick: () -> Unit) {
                                 .padding(vertical = 8.dp)
         ) {
                 if (album.thumbnailUrl != null) {
-                        Image(
-                                painter = rememberAsyncImagePainter(model = album.thumbnailUrl),
+                        ArtworkImage(
+                                url = album.thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = album.title,
                                 contentScale = ContentScale.Crop,
                                 modifier =
@@ -395,9 +390,9 @@ fun AlbumRowItem(album: AlbumResult, onClick: () -> Unit) {
                                 style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                                "Album • ${album.artists ?: ""}",
+                                collectionSubtitle("Album", album.artists),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                         )
@@ -406,17 +401,21 @@ fun AlbumRowItem(album: AlbumResult, onClick: () -> Unit) {
 }
 
 @Composable
-fun PlaylistRowItem(playlist: PlaylistResult) {
+fun PlaylistRowItem(
+    playlist: PlaylistResult,
+    onClick: () -> Unit = {},
+) {
         Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                         Modifier.fillMaxWidth()
-                                .clickable { /* TODO: Handle playlist click */}
+                                .clickable { onClick() }
                                 .padding(vertical = 8.dp)
         ) {
                 if (playlist.thumbnailUrl != null) {
-                        Image(
-                                painter = rememberAsyncImagePainter(model = playlist.thumbnailUrl),
+                        ArtworkImage(
+                                url = playlist.thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = playlist.name,
                                 contentScale = ContentScale.Crop,
                                 modifier =
@@ -452,9 +451,9 @@ fun PlaylistRowItem(playlist: PlaylistResult) {
                                 style = MaterialTheme.typography.bodyLarge
                         )
                         Text(
-                                "Playlist • ${playlist.author ?: ""}",
+                                collectionSubtitle("Playlist", playlist.author),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                         )
@@ -476,8 +475,9 @@ fun ArtistRowItem(artist: ArtistResult, onClick: () -> Unit) {
                                 .padding(vertical = 8.dp)
         ) {
                 if (artist.thumbnailUrl != null) {
-                        Image(
-                                painter = rememberAsyncImagePainter(model = artist.thumbnailUrl),
+                        ArtworkImage(
+                                url = artist.thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = artist.name,
                                 contentScale = ContentScale.Crop,
                                 modifier =
@@ -515,8 +515,13 @@ fun ArtistRowItem(artist: ArtistResult, onClick: () -> Unit) {
                         Text(
                                 "Artist",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                 }
         }
+}
+
+private fun collectionSubtitle(kind: String, credit: String?): String {
+    val parts = credit.orEmpty().split(" • ").map { it.trim() }.filter { it.isNotEmpty() }
+    return (listOf(kind) + parts.dropWhile { it.equals(kind, ignoreCase = true) }).joinToString(" • ")
 }

@@ -1,5 +1,12 @@
 package com.example.neotune.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,20 +20,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
+
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.neotune.DownloadManager
 import com.example.neotune.SearchViewModel
+import com.example.neotune.data.LocalBackupManager
+import com.example.neotune.data.settings.AppSettings
+import com.example.neotune.data.settings.AudioQuality
+import com.example.neotune.playback.AudioCache
+import com.example.neotune.playback.EqualizerPreset
+import com.example.neotune.ui.components.isGlassSupported
 import androidx.compose.ui.platform.LocalView
 import com.example.neotune.ui.components.NeotuneHaptics
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,6 +53,12 @@ fun SettingsScreen(
     viewModel: SearchViewModel,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val streamingCacheBytes by AudioCache.usedBytes.collectAsStateWithLifecycle()
+    LaunchedEffect(context) {
+        AudioCache.init(context)
+        AudioCache.refreshStats()
+    }
     val currentStyle = viewModel.nowPlayingBackgroundStyle.value
     val view = LocalView.current
 
@@ -74,7 +99,7 @@ fun SettingsScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -163,7 +188,7 @@ fun SettingsScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -239,7 +264,7 @@ fun SettingsScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Pure pitch black background for extreme battery saving",
+                                text = "Black surfaces with your choice of accent color",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
@@ -248,12 +273,10 @@ fun SettingsScreen(
 
                     if (appTheme == "amoled") {
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 40.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             val activeAccent = viewModel.amoledAccentColor.value
                             val presets = listOf(
@@ -267,24 +290,26 @@ fun SettingsScreen(
                             presets.forEach { (name, color, label) ->
                                 Box(
                                     modifier = Modifier
-                                        .requiredSize(36.dp)
+                                        .size(48.dp)
+                                        .semantics { contentDescription = label }
+                                        .selectable(selected = activeAccent == name, role = Role.RadioButton) {
+                                            NeotuneHaptics.playTick(view)
+                                            viewModel.setAmoledAccent(name)
+                                        }
+                                        .padding(5.dp)
                                         .clip(CircleShape)
                                         .background(color)
                                         .border(
                                             width = if (activeAccent == name) 3.dp else 0.dp,
                                             color = if (activeAccent == name) Color.White else Color.Transparent,
                                             shape = CircleShape
-                                        )
-                                        .clickable {
-                                            NeotuneHaptics.playTick(view)
-                                            viewModel.setAmoledAccent(name)
-                                        },
+                                        ),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (activeAccent == name) {
                                         Icon(
                                             imageVector = Icons.Default.Check,
-                                            contentDescription = label,
+                                            contentDescription = null,
                                             tint = Color(0xFF1C1B1F),
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -296,136 +321,12 @@ fun SettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Connection Header
-            Text(
-                text = "Connection",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Backend Server IP",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Enter the IP address of the YouTube Music local backend server.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
-
-                    var ipInput by remember { mutableStateOf(viewModel.backendIp.value) }
-                    val isModified = ipInput.trim() != viewModel.backendIp.value.trim()
-
-                    OutlinedTextField(
-                        value = ipInput,
-                        onValueChange = { ipInput = it },
-                        label = { Text("Server IP Address") },
-                        placeholder = { Text("e.g. 192.168.1.100") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                        )
-                    )
-
-                    val status = viewModel.connectionStatus.value
-                    val isChecking = viewModel.isCheckingConnection.value
-
-                    if (isChecking || status != null) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(
-                                    if (isChecking) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                    else if (status == true) Color(0xFF4CAF50).copy(alpha = 0.12f)
-                                    else Color(0xFFF44336).copy(alpha = 0.12f)
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (isChecking) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Testing server connection...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            } else if (status != null) {
-                                Icon(
-                                    imageVector = if (status) Icons.Default.Check else Icons.Default.Close,
-                                    contentDescription = null,
-                                    tint = if (status) Color(0xFF4CAF50) else Color(0xFFF44336),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = if (status) "Connected successfully! ✅" else "Failed to connect. ❌ Make sure server is running.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (status) Color(0xFF2E7D32) else Color(0xFFC62828)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = { viewModel.checkConnection(ipInput) },
-                            enabled = !isChecking,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text("Check Connection", fontWeight = FontWeight.SemiBold)
-                        }
-
-                        if (isModified) {
-                            Button(
-                                onClick = { viewModel.setBackendIp(ipInput) },
-                                enabled = !isChecking,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                )
-                            ) {
-                                Text("Apply Settings", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(32.dp))
+
 
             // Offline Caching Section
             Text(
-                text = "Offline Caching",
+                text = "Storage",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
@@ -435,17 +336,17 @@ fun SettingsScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Cache Storage Meter",
+                        text = "Streaming cache",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     
-                    val currentSize = viewModel.currentCacheSize.value
+                    val currentSize = streamingCacheBytes
                     val limitStr = viewModel.cacheStorageLimit.value
                     val limitBytes = com.example.neotune.DownloadManager.getCacheLimitBytes(limitStr)
                     
@@ -499,12 +400,12 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
-                        text = "Storage Limit Selection",
+                        text = "Streaming cache limit",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Choose the maximum space cached songs can occupy.",
+                        text = "Older streamed audio is cleared when the cache reaches this size.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         modifier = Modifier.padding(bottom = 12.dp)
@@ -539,9 +440,14 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    Text("Downloads", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(formatBytes(viewModel.currentCacheSize.value) + " saved for offline listening",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
                     var showClearDialog by remember { mutableStateOf(false) }
 
                     Button(
+                        enabled = viewModel.downloadedSongs.value.isNotEmpty() && viewModel.activeDownloads.value.isEmpty(),
                         onClick = { showClearDialog = true },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -549,14 +455,14 @@ fun SettingsScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Clear Offline Cache", fontWeight = FontWeight.Bold)
+                        Text("Remove all downloads", fontWeight = FontWeight.Bold)
                     }
 
                     if (showClearDialog) {
                         AlertDialog(
                             onDismissRequest = { showClearDialog = false },
-                            title = { Text("Clear Cache?") },
-                            text = { Text("This will permanently delete all offline cached songs and metadata. You will need a connection to play these songs again.") },
+                            title = { Text("Remove all downloads?") },
+                            text = { Text("Downloaded audio and artwork will be removed from this device.") },
                             confirmButton = {
                                 TextButton(
                                     onClick = {
@@ -564,7 +470,7 @@ fun SettingsScreen(
                                         showClearDialog = false
                                     }
                                 ) {
-                                    Text("Clear All", color = MaterialTheme.colorScheme.error)
+                                    Text("Remove downloads", color = MaterialTheme.colorScheme.error)
                                 }
                             },
                             dismissButton = {
@@ -573,6 +479,224 @@ fun SettingsScreen(
                                 }
                             }
                         )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Liquid Glass & Playback Section
+            val scope = rememberCoroutineScope()
+            val liquidGlass by AppSettings.liquidGlassEnabled.collectAsStateWithLifecycle()
+            val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
+            val audioQuality by AppSettings.audioQuality.collectAsStateWithLifecycle()
+            val autoplay by AppSettings.autoplay.collectAsStateWithLifecycle()
+            val eqEnabled by AppSettings.equalizerEnabled.collectAsStateWithLifecycle()
+            val eqPresetName by AppSettings.equalizerPreset.collectAsStateWithLifecycle()
+
+            Text(
+                text = "Audio & Liquid Glass",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Liquid Glass Navigation", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (isGlassSupported()) "Refractive floating bar & mini-player" else "Requires Android 12+ (using fallback)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
+                        Switch(
+                            checked = liquidGlass,
+                            enabled = isGlassSupported(),
+                            onCheckedChange = { AppSettings.setLiquidGlassEnabled(it) }
+                        )
+                    }
+
+                    if (isGlassSupported() && liquidGlass) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Glass Performance Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Lighter frost blur without refraction shader for max smoothness",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
+                            Switch(
+                                checked = glassPerformance,
+                                onCheckedChange = { AppSettings.setGlassPerformance(it) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Autoplay Radio", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Continue with related tracks when queue ends", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        }
+                        Switch(checked = autoplay, onCheckedChange = { AppSettings.setAutoplay(it) })
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+
+                    Text("Streaming Quality", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    AudioQuality.entries.forEach { q ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { AppSettings.setAudioQuality(q) }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = audioQuality == q, onClick = { AppSettings.setAudioQuality(q) })
+                            Spacer(Modifier.width(8.dp))
+                            Text(q.label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Equalizer", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("Preset: $eqPresetName", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        }
+                        Switch(checked = eqEnabled, onCheckedChange = { AppSettings.setEqualizerEnabled(it) })
+                    }
+                    if (eqEnabled) {
+                        Spacer(Modifier.height(8.dp))
+                        listOf(
+                            EqualizerPreset.FLAT,
+                            EqualizerPreset.BASS_BOOST,
+                            EqualizerPreset.VOCAL,
+                            EqualizerPreset.TREBLE_BOOST,
+                            EqualizerPreset.ROCK,
+                            EqualizerPreset.ELECTRONIC,
+                            EqualizerPreset.ACOUSTIC,
+                        ).forEach { preset ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { AppSettings.setEqualizerPreset(preset.name, preset.bands) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = eqPresetName == preset.name,
+                                    onClick = { AppSettings.setEqualizerPreset(preset.name, preset.bands) }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(preset.name.replace('_', ' '), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Local Backup & Streaming Cache Section
+            val exportLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        LocalBackupManager.exportToUri(context, uri)
+                            .onSuccess { count ->
+                                Toast.makeText(context, "Exported $count tracks to backup", Toast.LENGTH_SHORT).show()
+                            }
+                            .onFailure {
+                                Toast.makeText(context, "Export failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                }
+            }
+            val importLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        LocalBackupManager.importFromUri(context, uri)
+                            .onSuccess { backup ->
+                                viewModel.reloadLibrary()
+                                Toast.makeText(
+                                    context,
+                                    "Imported ${backup.likedSongs.size} liked & ${backup.playlists.size} playlists",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                            .onFailure {
+                                Toast.makeText(context, "Import failed: ${it.message}", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                }
+            }
+
+            Text(
+                text = "Local Backup & Streaming Cache",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                )
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("neotune-backup.json") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Export Local Library Backup")
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Import Local Library Backup")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            DownloadManager.clearStreamingCache(context)
+                            Toast.makeText(context, "Streaming cache cleared", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Clear Streaming Cache (${formatBytes(streamingCacheBytes)})")
                     }
                 }
             }
@@ -589,12 +713,12 @@ fun SettingsScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "Neotune Player",
+                        text = "NeoTune",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )

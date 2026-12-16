@@ -2,7 +2,8 @@ package com.example.neotune
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -28,8 +29,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import coil.compose.rememberAsyncImagePainter
 import androidx.compose.ui.input.pointer.pointerInput
+import com.example.neotune.data.model.CARD_ART_PX
+import com.example.neotune.data.model.ROW_ART_PX
+import com.example.neotune.ui.utils.ArtworkImage
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.lazy.LazyColumn
@@ -227,27 +230,25 @@ fun PlaylistCard(
         Card(
                 modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(0.82f)
                         .clip(RoundedCornerShape(12.dp))
                         .combinedClickable(
                                 onClick = onClick,
-                                onLongClick = { onLongClick?.invoke() }
+                                onLongClick = onLongClick
                         ),
                 colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
         ) {
                 Column(
-                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                 ) {
                         // Top Cover Image / Grid
                         Box(
                                 modifier = Modifier
-                                        .weight(1f)
                                         .fillMaxWidth()
-                                        .aspectRatio(1f)
+                                        .aspectRatio(1.25f)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         ) {
@@ -260,7 +261,7 @@ fun PlaylistCard(
                                                                 Brush.verticalGradient(
                                                                         colors = listOf(
                                                                                 MaterialTheme.colorScheme.primaryContainer,
-                                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                                                                MaterialTheme.colorScheme.secondaryContainer
                                                                         )
                                                                 )
                                                         ),
@@ -269,7 +270,7 @@ fun PlaylistCard(
                                                 Icon(
                                                         imageVector = playlist.icon,
                                                         contentDescription = playlist.name,
-                                                        tint = if (playlist.isLiked) Color.Red else MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         modifier = Modifier.size(44.dp)
                                                 )
                                         }
@@ -323,8 +324,9 @@ private fun LibraryPlaylistCover(songs: List<SongResult>) {
                 } else if (songs.size < 4) {
                         val firstSong = songs.first()
                         if (firstSong.thumbnailUrl != null) {
-                                Image(
-                                        painter = rememberAsyncImagePainter(firstSong.thumbnailUrl),
+                                ArtworkImage(
+                                        url = firstSong.thumbnailUrl,
+                                        basePx = CARD_ART_PX,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
@@ -346,16 +348,18 @@ private fun LibraryPlaylistCover(songs: List<SongResult>) {
                         Column(modifier = Modifier.fillMaxSize()) {
                                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                                Image(
-                                                        painter = rememberAsyncImagePainter(songs[0].thumbnailUrl),
+                                                ArtworkImage(
+                                                        url = songs[0].thumbnailUrl,
+                                                        basePx = ROW_ART_PX,
                                                         contentDescription = null,
                                                         modifier = Modifier.fillMaxSize(),
                                                         contentScale = ContentScale.Crop
                                                 )
                                         }
                                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                                Image(
-                                                        painter = rememberAsyncImagePainter(songs[1].thumbnailUrl),
+                                                ArtworkImage(
+                                                        url = songs[1].thumbnailUrl,
+                                                        basePx = ROW_ART_PX,
                                                         contentDescription = null,
                                                         modifier = Modifier.fillMaxSize(),
                                                         contentScale = ContentScale.Crop
@@ -364,16 +368,18 @@ private fun LibraryPlaylistCover(songs: List<SongResult>) {
                                 }
                                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                                Image(
-                                                        painter = rememberAsyncImagePainter(songs[2].thumbnailUrl),
+                                                ArtworkImage(
+                                                        url = songs[2].thumbnailUrl,
+                                                        basePx = ROW_ART_PX,
                                                         contentDescription = null,
                                                         modifier = Modifier.fillMaxSize(),
                                                         contentScale = ContentScale.Crop
                                                 )
                                         }
                                         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                                Image(
-                                                        painter = rememberAsyncImagePainter(songs[3].thumbnailUrl),
+                                                ArtworkImage(
+                                                        url = songs[3].thumbnailUrl,
+                                                        basePx = ROW_ART_PX,
                                                         contentDescription = null,
                                                         modifier = Modifier.fillMaxSize(),
                                                         contentScale = ContentScale.Crop
@@ -410,7 +416,7 @@ fun AddToPlaylistSheet(
         Row(
                 modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onCreatePlaylist(); onDismiss() }
+                        .clickable(onClick = onCreatePlaylist)
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
         ) {
@@ -452,7 +458,7 @@ fun AddToPlaylistSheet(
                 Row(
                         modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onPlaylistSelected(playlistName); onDismiss() }
+                                .clickable { onPlaylistSelected(playlistName) }
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -475,8 +481,9 @@ fun AddToPlaylistSheet(
                         } else if (songs.size < 4) {
                             val url = songs.first().thumbnailUrl
                             if (url != null) {
-                                Image(
-                                        painter = rememberAsyncImagePainter(url),
+                                ArtworkImage(
+                                        url = url,
+                                        basePx = ROW_ART_PX,
                                         contentDescription = null,
                                         modifier = Modifier.fillMaxSize(),
                                         contentScale = ContentScale.Crop
@@ -490,18 +497,18 @@ fun AddToPlaylistSheet(
                             Column(modifier = Modifier.fillMaxSize()) {
                                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        Image(painter = rememberAsyncImagePainter(songs[0].thumbnailUrl), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        ArtworkImage(url = songs[0].thumbnailUrl, basePx = ROW_ART_PX, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
                                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        Image(painter = rememberAsyncImagePainter(songs[1].thumbnailUrl), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        ArtworkImage(url = songs[1].thumbnailUrl, basePx = ROW_ART_PX, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
                                 }
                                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        Image(painter = rememberAsyncImagePainter(songs[2].thumbnailUrl), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        ArtworkImage(url = songs[2].thumbnailUrl, basePx = ROW_ART_PX, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
                                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                        Image(painter = rememberAsyncImagePainter(songs[3].thumbnailUrl), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                        ArtworkImage(url = songs[3].thumbnailUrl, basePx = ROW_ART_PX, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     }
                                 }
                             }
@@ -553,159 +560,149 @@ fun SongOptionsSheet(
             containerColor = MaterialTheme.colorScheme.surface,
             dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
-        // ── Song header row ──────────────────────────────────────────────────
-        Row(
-                modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            // ── Song header row ──────────────────────────────────────────────────
+            Row(
                     modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
             ) {
-                if (song.thumbnailUrl != null) {
-                    Image(
-                            painter = rememberAsyncImagePainter(song.thumbnailUrl),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(
-                            Icons.Filled.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            modifier = Modifier.align(Alignment.Center).size(28.dp)
-                    )
+                Box(
+                        modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    if (song.thumbnailUrl != null) {
+                        ArtworkImage(
+                                url = song.thumbnailUrl,
+                                basePx = ROW_ART_PX,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(
+                                Icons.Filled.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.align(Alignment.Center).size(28.dp)
+                        )
+                    }
                 }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                )
-                if (song.artist != null) {
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                            text = song.artist,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                            ),
+                            text = song.title,
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                     )
+                    if (song.artist != null) {
+                        Text(
+                                text = song.artist,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(onClick = { onLike(); onDismiss() }) {
+                    Icon(
+                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = if (isLiked) "Unlike" else "Like",
+                            tint = if (isLiked) Color.Red else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                    )
                 }
             }
-            IconButton(onClick = { onLike(); onDismiss() }) {
-                Icon(
-                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = if (isLiked) Color.Red else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+
+            HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+            )
+
+            // ── Quick action cards row ─────────────────────────────────────────
+            Row(
+                    modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                QuickActionCard(
+                        icon = Icons.Filled.SkipNext,
+                        label = "Play next",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onPlayNext(); onDismiss() }
+                )
+                QuickActionCard(
+                        icon = Icons.AutoMirrored.Filled.PlaylistAdd,
+                        label = "Add to playlist",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onAddToPlaylist(); onDismiss() }
+                )
+                QuickActionCard(
+                        icon = Icons.AutoMirrored.Filled.QueueMusic,
+                        label = "Add to queue",
+                        modifier = Modifier.weight(1f),
+                        onClick = { onAddToQueue(); onDismiss() }
                 )
             }
-        }
 
-        HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
+            HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+            )
 
-        // ── Quick action cards row ─────────────────────────────────────────
-        Row(
-                modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            QuickActionCard(
-                    icon = Icons.Filled.SkipNext,
-                    label = "Play next",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onPlayNext(); onDismiss() }
-            )
-            QuickActionCard(
-                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                    label = "Add to playlist",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onAddToPlaylist(); onDismiss() }
-            )
-            QuickActionCard(
-                    icon = Icons.AutoMirrored.Filled.QueueMusic,
-                    label = "Add to queue",
-                    modifier = Modifier.weight(1f),
-                    onClick = { onAddToQueue(); onDismiss() }
-            )
+            // ── List option rows ───────────────────────────────────────────────
+            if (isDownloading) {
+                SongOptionRow(
+                        icon = Icons.Filled.Cancel,
+                        title = "Stop downloading",
+                        subtitle = "Cancel background downloading",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = { onDownloadToggle(); onDismiss() }
+                )
+            } else {
+                SongOptionRow(
+                        icon = if (isDownloaded) Icons.Filled.CheckCircle else Icons.Filled.Download,
+                        title = if (isDownloaded) "Remove download" else "Download song",
+                        subtitle = if (isDownloaded) "Delete cached audio from device" else "Save track for offline playback",
+                        tint = if (isDownloaded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        onClick = { onDownloadToggle(); onDismiss() }
+                )
+            }
+            if (!song.artist.isNullOrBlank()) {
+                SongOptionRow(
+                        icon = Icons.Filled.Person,
+                        title = "View artist",
+                        subtitle = song.artist,
+                        onClick = { onViewArtist(); onDismiss() }
+                )
+            }
+            if (!song.album.isNullOrBlank()) {
+                SongOptionRow(
+                        icon = Icons.Filled.Album,
+                        title = "View album",
+                        subtitle = song.album,
+                        onClick = { onViewAlbum(); onDismiss() }
+                )
+            }
+            onRemoveFromPlaylist?.let { removeCallback ->
+                SongOptionRow(
+                        icon = Icons.Filled.Delete,
+                        title = "Remove from playlist",
+                        subtitle = "Remove this song from the playlist",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = { removeCallback(); onDismiss() }
+                )
+            }
+            Spacer(Modifier.height(24.dp))
         }
-
-        HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-        )
-
-        // ── List option rows ───────────────────────────────────────────────
-        SongOptionRow(
-                icon = Icons.AutoMirrored.Filled.QueueMusic,
-                title = "Add to queue",
-                subtitle = "Add to the end of the queue",
-                onClick = { onAddToQueue(); onDismiss() }
-        )
-        SongOptionRow(
-                icon = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                title = if (isLiked) "Remove from liked" else "Save to liked songs",
-                subtitle = if (isLiked) "Remove this song from your liked songs" else "Add this song to your liked songs",
-                tint = if (isLiked) Color.Red else MaterialTheme.colorScheme.onSurface,
-                onClick = { onLike(); onDismiss() }
-        )
-        if (isDownloading) {
-            SongOptionRow(
-                    icon = Icons.Filled.Cancel,
-                    title = "Stop downloading",
-                    subtitle = "Cancel background downloading",
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = { onDownloadToggle(); onDismiss() }
-            )
-        } else {
-            SongOptionRow(
-                    icon = if (isDownloaded) Icons.Filled.CheckCircle else Icons.Filled.Download,
-                    title = if (isDownloaded) "Remove download" else "Download song",
-                    subtitle = if (isDownloaded) "Delete cached audio from device" else "Save track for offline playback",
-                    tint = if (isDownloaded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    onClick = { onDownloadToggle(); onDismiss() }
-            )
-        }
-        if (!song.artist.isNullOrBlank()) {
-            SongOptionRow(
-                    icon = Icons.Filled.Person,
-                    title = "View artist",
-                    subtitle = song.artist,
-                    onClick = { onViewArtist(); onDismiss() }
-            )
-        }
-        if (!song.album.isNullOrBlank()) {
-            SongOptionRow(
-                    icon = Icons.Filled.Album,
-                    title = "View album",
-                    subtitle = song.album,
-                    onClick = { onViewAlbum(); onDismiss() }
-            )
-        }
-        onRemoveFromPlaylist?.let { removeCallback ->
-            SongOptionRow(
-                    icon = Icons.Filled.Delete,
-                    title = "Remove from playlist",
-                    subtitle = "Remove this song from the playlist",
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = { removeCallback(); onDismiss() }
-            )
-        }
-        Spacer(Modifier.height(24.dp))
     }
 }
 

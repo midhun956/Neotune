@@ -19,8 +19,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // InnerTubeX and NewPipeExtractor are published via JitPack.
+        maven("https://jitpack.io")
     }
 }
 
 rootProject.name = "Neotune"
 include(":app")
+include(":macrobenchmark")

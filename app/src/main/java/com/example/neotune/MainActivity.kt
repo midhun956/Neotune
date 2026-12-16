@@ -1,43 +1,87 @@
 package com.example.neotune
 
+import android.app.Activity
 import android.content.ComponentName
-import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import com.example.neotune.ui.utils.rememberIosOverscrollFactory
+import kotlinx.coroutines.guava.await
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.example.neotune.ui.components.PlaylistNameDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.neotune.data.settings.AppSettings
+import com.example.neotune.perf.RememberJankStatsTracker
+import com.example.neotune.playback.PlaybackPosition
+import com.example.neotune.playback.rememberPlayerState
+import com.example.neotune.playback.toSong
+import com.example.neotune.ui.components.BottomTab
+import com.example.neotune.ui.components.GlassNavBar
+import com.example.neotune.ui.components.LocalAppBackdrop
+import com.example.neotune.ui.components.LocalLiquidGlassEnabled
+import com.example.neotune.ui.components.LocalLiveBackdropActive
+import com.example.neotune.ui.components.backdrop.backdrops.layerBackdrop
+import com.example.neotune.ui.components.backdrop.backdrops.rememberLayerBackdrop
+import com.example.neotune.ui.components.floatingtabbar.rememberFloatingTabBarScrollConnection
+import com.example.neotune.ui.components.isGlassSupported
 import androidx.compose.ui.platform.LocalView
 import com.example.neotune.ui.components.NeotuneHaptics
+import com.example.neotune.ui.components.LocalDockClearance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.Player
@@ -57,7 +101,6 @@ import com.example.neotune.ui.screens.PlaylistDetailScreen
 import com.example.neotune.ui.screens.YouTubeMusicSearchScreen
 import com.example.neotune.ui.theme.NeotuneTheme
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -72,7 +115,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val sessionToken = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val sessionToken = SessionToken(this, ComponentName(this, com.example.neotune.playback.PlaybackService::class.java))
         controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
 
         setContent {
@@ -99,76 +142,96 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
     // Connect MediaController → ViewModel once it's ready
     var controller by remember { mutableStateOf<MediaController?>(null) }
     LaunchedEffect(controllerFuture) {
-        controllerFuture.addListener(
-                {
-                    val mc = controllerFuture.get()
-                    controller = mc
-                    viewModel.exoPlayer = mc
-                },
-                MoreExecutors.directExecutor()
-        )
+        val connected = try {
+            controllerFuture.await()
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("NeoTune", "Playback service connection failed", e)
+            return@LaunchedEffect
+        }
+        controller = connected
+        viewModel.exoPlayer = connected
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.exoPlayer = null }
     }
 
-    val context = LocalContext.current
     val view = LocalView.current
-    DisposableEffect(context) {
-        val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(ctx: android.content.Context?, intent: Intent?) {
-                when (intent?.action) {
-                    "com.example.neotune.ACTION_NEXT" -> viewModel.playNext()
-                    "com.example.neotune.ACTION_PREVIOUS" -> viewModel.playPrevious()
-                    "com.example.neotune.ACTION_LIKE" -> {
-                        viewModel.selectedSong.value?.let {
-                            viewModel.toggleLike(it)
-                        }
-                    }
-                }
-            }
+
+    var showSheet by rememberSaveable { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
+    var showLikedSongs by rememberSaveable { mutableStateOf(false) }
+    var showDownloads by rememberSaveable { mutableStateOf(false) }
+    var showPlaylistDetail by rememberSaveable { mutableStateOf(false) }
+    var selectedPlaylistName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArtistDetail by rememberSaveable { mutableStateOf(false) }
+    var showAlbumDetail by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    val playerState = rememberPlayerState(controller)
+    val playbackPosition: PlaybackPosition = playerState.position
+    val durationMs = playerState.durationMs
+    val isPlaying = viewModel.isPlaying
+
+    LaunchedEffect(view) {
+        val activity = view.context as? Activity ?: return@LaunchedEffect
+        val display = view.display ?: return@LaunchedEffect
+        val currentMode = display.mode
+        val sameResModes = display.supportedModes.filter {
+            it.physicalWidth == currentMode.physicalWidth &&
+                it.physicalHeight == currentMode.physicalHeight &&
+                it.refreshRate in 50f..240f
         }
-        val filter = android.content.IntentFilter().apply {
-            addAction("com.example.neotune.ACTION_NEXT")
-            addAction("com.example.neotune.ACTION_PREVIOUS")
-            addAction("com.example.neotune.ACTION_LIKE")
+        val bestMode = (if (sameResModes.isNotEmpty()) sameResModes else display.supportedModes.filter { it.refreshRate in 50f..240f })
+            .maxByOrNull { it.refreshRate }
+        val maxRate = bestMode?.refreshRate ?: display.refreshRate
+        activity.window.attributes = activity.window.attributes.apply {
+            preferredRefreshRate = maxRate
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, android.content.Context.RECEIVER_EXPORTED)
-        } else {
-            context.registerReceiver(receiver, filter)
-        }
-        onDispose {
-            context.unregisterReceiver(receiver)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            activity.window.setFrameRatePowerSavingsBalanced(false)
+            view.requestedFrameRate = maxRate
         }
     }
-
-    var showSheet by remember { mutableStateOf(false) }
-    var selectedTab by remember { mutableStateOf(0) }
-    var showLikedSongs by remember { mutableStateOf(false) }
-    var showDownloads by remember { mutableStateOf(false) }
-    var showPlaylistDetail by remember { mutableStateOf(false) }
-    var selectedPlaylistName by remember { mutableStateOf<String?>(null) }
-    var showDeletePlaylistDialog by remember { mutableStateOf(false) }
-    var playlistToDelete by remember { mutableStateOf<String?>(null) }
-    var showArtistDetail by remember { mutableStateOf(false) }
-    var showAlbumDetail by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
-
-    val playbackPosition = remember { mutableLongStateOf(0L) }
-    val duration = remember { mutableLongStateOf(0L) }
-    val isPlaying = remember { mutableStateOf(false) }
 
     var showMiniCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var newMiniPlaylistName by remember { mutableStateOf("") }
     val horizontalOffset = remember { Animatable(0f) }
 
     var parentHeightPx by remember { mutableStateOf(0f) }
     var isSheetActive by remember { mutableStateOf(false) }
     val sheetOffset = remember { Animatable(10000f) }
-    var isDragging by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showSheet) {
-        if (showSheet) {
+    var heldOffset by remember { mutableFloatStateOf(Float.NaN) }
+    var releaseVelocity by remember { mutableFloatStateOf(0f) }
+    var settleRequest by remember { mutableIntStateOf(0) }
+    fun playerOffset() = if (heldOffset.isNaN()) sheetOffset.value else heldOffset
+    fun dragPlayer(delta: Float): Float {
+        if (parentHeightPx <= 0f) return 0f
+        val start = playerOffset().coerceIn(0f, parentHeightPx)
+        val next = (start + delta).coerceIn(0f, parentHeightPx)
+        if (next != start) {
+            heldOffset = next
             isSheetActive = true
         }
+        return next - start
+    }
+    val density = LocalDensity.current
+    fun releasePlayer(velocity: Float): Boolean {
+        if (heldOffset.isNaN()) return false
+        val travel = if (showSheet) heldOffset else parentHeightPx - heldOffset
+        val threshold = minOf(parentHeightPx * 0.2f, with(density) { 96.dp.toPx() })
+        val fling = with(density) { 650.dp.toPx() }
+        val moved = travel >= with(density) { 12.dp.toPx() }
+        showSheet = when {
+            moved && velocity > fling -> false
+            moved && velocity < -fling -> true
+            travel >= threshold -> !showSheet
+            else -> showSheet
+        }
+        releaseVelocity = velocity
+        settleRequest++
+        return true
     }
 
     // React to "View Artist" / "View Album" navigation triggered from long-press sheets
@@ -176,433 +239,384 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
     val navigateToAlbum by viewModel.navigateToAlbumDetail
     LaunchedEffect(navigateToArtist) {
         if (navigateToArtist) {
+            showSheet = false
+            showAlbumDetail = false
             showArtistDetail = true
             viewModel.clearArtistNavigation()
         }
     }
     LaunchedEffect(navigateToAlbum) {
         if (navigateToAlbum) {
+            showSheet = false
             showAlbumDetail = true
             viewModel.clearAlbumNavigation()
         }
     }
 
-    LaunchedEffect(showSheet, parentHeightPx) {
-        if (parentHeightPx > 0f) {
-            if (showSheet) {
-                if (sheetOffset.value > parentHeightPx) {
-                    sheetOffset.snapTo(parentHeightPx)
-                }
-                sheetOffset.animateTo(
-                        targetValue = 0f,
-                        animationSpec =
-                                spring(
-                                        dampingRatio = 0.85f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                )
-                )
-            } else {
-                sheetOffset.animateTo(
-                        targetValue = parentHeightPx,
-                        animationSpec =
-                                spring(
-                                        dampingRatio = 1.0f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                )
-                )
-                isSheetActive = false
+    LaunchedEffect(showSheet, parentHeightPx, settleRequest) {
+        if (parentHeightPx <= 0f) return@LaunchedEffect
+        if (!showSheet && !isSheetActive) {
+            sheetOffset.snapTo(parentHeightPx)
+            return@LaunchedEffect
+        }
+        val start = playerOffset().coerceIn(0f, parentHeightPx)
+        sheetOffset.snapTo(start)
+        heldOffset = Float.NaN
+        isSheetActive = true
+        val velocity = releaseVelocity
+        releaseVelocity = 0f
+        sheetOffset.animateTo(
+            targetValue = if (showSheet) 0f else parentHeightPx,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 210f),
+            initialVelocity = velocity
+        )
+        if (!showSheet && heldOffset.isNaN()) isSheetActive = false
+    }
+
+    BackHandler(enabled = showSheet || showSettings || showAlbumDetail || showArtistDetail || selectedTab != 0) {
+        when {
+            showSheet -> showSheet = false
+            showSettings -> showSettings = false
+            showAlbumDetail -> showAlbumDetail = false
+            showArtistDetail -> showArtistDetail = false
+            selectedTab == 1 && showPlaylistDetail -> {
+                showPlaylistDetail = false
+                selectedPlaylistName = null
             }
+            selectedTab == 1 && showLikedSongs -> showLikedSongs = false
+            selectedTab == 1 && showDownloads -> showDownloads = false
+            else -> selectedTab = 0
         }
     }
 
-    // Back button priority chain
-    BackHandler(enabled = showSheet) { showSheet = false }
-    BackHandler(enabled = !showSheet && showSettings) { showSettings = false }
-    BackHandler(enabled = !showSheet && showAlbumDetail) { showAlbumDetail = false }
-    BackHandler(enabled = !showSheet && !showAlbumDetail && showArtistDetail) {
-        showArtistDetail = false
+    val liquidGlassEnabled by AppSettings.liquidGlassEnabled.collectAsStateWithLifecycle()
+    val useLiquidGlass = isGlassSupported() && liquidGlassEnabled
+    val reduceBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
+    val windowBackground = MaterialTheme.colorScheme.background
+    val paintBackdrop: androidx.compose.ui.graphics.drawscope.ContentDrawScope.() -> Unit = remember(windowBackground) {
+        {
+            drawRect(windowBackground)
+            drawContent()
+        }
     }
-    BackHandler(
-            enabled = !showSheet && !showAlbumDetail && !showArtistDetail && showPlaylistDetail
+    val appBackdrop = rememberLayerBackdrop(onDraw = paintBackdrop)
+    val miniBoundsHolder = remember { object { var rect: Rect = Rect.Zero } }
+    fun collapsedFraction() = (playerOffset() / parentHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val sheetShape = remember {
+        object : Shape {
+            override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+                val t = collapsedFraction()
+                val anchor = miniBoundsHolder.rect
+                if (anchor.isEmpty || size.width == 0f) return Outline.Rectangle(Rect(Offset.Zero, size))
+                val scale = 1f + (anchor.width / size.width - 1f) * t
+                val height = (size.height * (1f - t) + anchor.height * t) / scale
+                val radius = anchor.height * t / (2f * scale)
+                return Outline.Rounded(RoundRect(Rect(0f, 0f, size.width, height), CornerRadius(radius)))
+            }
+        }
+    }
+    val miniModifier = remember(miniBoundsHolder, isSheetActive) {
+        val positioned = Modifier.onPlaced { coordinates ->
+            val bounds = coordinates.boundsInRoot()
+            if (!bounds.isEmpty) miniBoundsHolder.rect = bounds
+        }
+        if (isSheetActive) {
+            positioned.graphicsLayer { alpha = collapsedFraction() * collapsedFraction() }
+        } else {
+            positioned
+        }
+    }
+    val hasSelectedSong by remember(viewModel) {
+        derivedStateOf { viewModel.selectedSong.value != null }
+    }
+    val glassHeightPx = remember { mutableIntStateOf(0) }
+    var focusSearch by remember { mutableStateOf(false) }
+    val scrollConnection = rememberFloatingTabBarScrollConnection()
+    val glassTabs = remember {
+        listOf(
+            BottomTab("Home", Icons.Filled.Home),
+            BottomTab("Library", Icons.Filled.LibraryMusic),
+            BottomTab("Search", Icons.Filled.Search),
+        )
+    }
+
+    val tabStates = rememberSaveableStateHolder()
+    val homeListState = rememberLazyListState()
+    val homeShelfRowStates = remember { mutableMapOf<String, LazyListState>() }
+    val rowStateFor: (String) -> LazyListState = remember {
+        { key -> homeShelfRowStates.getOrPut(key) { LazyListState() } }
+    }
+    var homeOptionsSong by remember { mutableStateOf<SongResult?>(null) }
+    val homeUiState by viewModel.homeUiState.collectAsStateWithLifecycle()
+    val imeInsets = WindowInsets.ime
+    val keyboardVisible by remember(imeInsets, density) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
+    val showTabs = !showSettings && !keyboardVisible
+    val playerCoversScreen by remember {
+        derivedStateOf { isSheetActive && collapsedFraction() <= 0.001f }
+    }
+    RememberJankStatsTracker(
+        screenTag = when {
+            showSettings -> "settings"
+            showAlbumDetail -> "album_detail"
+            showArtistDetail -> "artist_detail"
+            selectedTab == 0 -> "home"
+            selectedTab == 1 -> "library"
+            else -> "search"
+        },
+        playerExpanded = showSheet,
+    )
+    val selectTab: (Int) -> Unit = remember(scrollConnection) {
+        { index ->
+            showAlbumDetail = false
+            showArtistDetail = false
+            if (index == 1 && selectedTab == 1) {
+                showPlaylistDetail = false
+                selectedPlaylistName = null
+                showLikedSongs = false
+                showDownloads = false
+            }
+            selectedTab = index
+            focusSearch = index == 2
+            scrollConnection.expand()
+        }
+    }
+
+    val glassVisible = useLiquidGlass && showTabs
+    val isHomeFeed = selectedTab == 0 && !showAlbumDetail && !showArtistDetail
+    val liveBackdropActive = glassVisible && !reduceBlur && !playerCoversScreen && !isHomeFeed
+    val clearance = remember(glassVisible, hasSelectedSong) {
+        derivedStateOf {
+            if (!glassVisible) 0.dp
+            else if (hasSelectedSong) 136.dp else 80.dp
+        }
+    }
+    val iosOverscrollFactory = rememberIosOverscrollFactory()
+    CompositionLocalProvider(
+        LocalOverscrollFactory provides iosOverscrollFactory,
+        LocalAppBackdrop provides appBackdrop,
+        LocalLiquidGlassEnabled provides useLiquidGlass,
+        LocalLiveBackdropActive provides liveBackdropActive,
+        LocalDockClearance provides clearance,
     ) {
-        showPlaylistDetail = false
-        selectedPlaylistName = null
-    }
-    BackHandler(
-            enabled =
-                    !showSheet &&
-                            !showAlbumDetail &&
-                            !showArtistDetail &&
-                            !showPlaylistDetail &&
-                            showLikedSongs
-    ) { showLikedSongs = false }
-    BackHandler(
-            enabled =
-                    !showSheet &&
-                            !showAlbumDetail &&
-                            !showArtistDetail &&
-                            !showPlaylistDetail &&
-                            !showLikedSongs &&
-                            showDownloads
-    ) { showDownloads = false }
-    BackHandler(
-            enabled =
-                    !showSheet &&
-                            !showAlbumDetail &&
-                            !showArtistDetail &&
-                            !showPlaylistDetail &&
-                            !showLikedSongs &&
-                            !showDownloads &&
-                            selectedTab != 0
-    ) { selectedTab = 0 }
-
-    // Poll playback state
-    LaunchedEffect(controller) {
-        while (true) {
-            delay(200)
-            val c = controller ?: continue
-            isPlaying.value = c.isPlaying
-            if (c.isPlaying || c.playbackState == Player.STATE_READY) {
-                playbackPosition.longValue = c.currentPosition
-                duration.longValue = c.duration.coerceAtLeast(0L)
-            }
-        }
-    }
-
-
-
     Box(
             modifier =
                     Modifier.fillMaxSize().onSizeChanged { size ->
                         parentHeightPx = size.height.toFloat()
                     }
     ) {
-        Scaffold(
-                bottomBar = {
-                    if (!showSettings) {
-                        Column {
-                            val coroutineScope = rememberCoroutineScope()
-                        AnimatedVisibility(
-                                visible = viewModel.selectedSong.value != null,
-                                enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
-                                exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 })
-                        ) {
-                            Box(
-                                    modifier =
-                                            Modifier.offset { IntOffset(horizontalOffset.value.roundToInt(), 0) }
-                                                    .draggable(
-                                                    orientation = Orientation.Vertical,
-                                                    state =
-                                                            rememberDraggableState { delta ->
-                                                                coroutineScope.launch {
-                                                                    val newOffset =
-                                                                            (sheetOffset.value + delta)
-                                                                                    .coerceIn(
-                                                                                            0f,
-                                                                                            parentHeightPx
-                                                                                    )
-                                                                    sheetOffset.snapTo(newOffset)
-                                                                }
-                                                            },
-                                                    onDragStarted = {
-                                                        isDragging = true
-                                                        isSheetActive = true
-                                                        coroutineScope.launch {
-                                                            sheetOffset.snapTo(parentHeightPx)
-                                                        }
-                                                    },
-                                                    onDragStopped = { velocity ->
-                                                        isDragging = false
-                                                        coroutineScope.launch {
-                                                            if (sheetOffset.value <
-                                                                            parentHeightPx - 50f ||
-                                                                            velocity < -500f
-                                                            ) {
-                                                                showSheet = true
-                                                            } else {
-                                                                showSheet = false
-                                                                sheetOffset.animateTo(parentHeightPx)
-                                                                isSheetActive = false
-                                                            }
-                                                        }
-                                                    }
-                                            ).draggable(
-                                                    orientation = Orientation.Horizontal,
-                                                    state =
-                                                            rememberDraggableState { delta ->
-                                                                coroutineScope.launch {
-                                                                    horizontalOffset.snapTo(horizontalOffset.value + delta)
-                                                                }
-                                                            },
-                                                    onDragStarted = {
-                                                        NeotuneHaptics.playGestureStart(view)
-                                                        coroutineScope.launch {
-                                                            horizontalOffset.snapTo(0f)
-                                                        }
-                                                    },
-                                                    onDragStopped = { velocity ->
-                                                        coroutineScope.launch {
-                                                            if (horizontalOffset.value < -150f ||
-                                                                            velocity < -500f
-                                                            ) {
-                                                                NeotuneHaptics.playGestureActivate(view)
-                                                                viewModel.playNext()
-                                                            } else if (horizontalOffset.value > 150f ||
-                                                                            velocity > 500f
-                                                            ) {
-                                                                NeotuneHaptics.playGestureActivate(view)
-                                                                viewModel.playPrevious()
-                                                            }
-                                                            horizontalOffset.animateTo(
-                                                                    targetValue = 0f,
-                                                                    animationSpec =
-                                                                            spring(
-                                                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                                                    stiffness = Spring.StiffnessMediumLow
-                                                                            )
-                                                            )
-                                                        }
-                                                    }
-                                            )
-                            ) {
-                                AnimatedMiniPlayer(
-                                        song = viewModel.selectedSong.value!!,
-                                        isPlaying = isPlaying.value,
-                                        onPlayPause = {
-                                            if (isPlaying.value) controller?.pause()
-                                            else controller?.play()
-                                        },
-                                        onClick = { showSheet = true },
-                                        isLiked = viewModel.isLiked(viewModel.selectedSong.value!!),
-                                        onLike = { viewModel.toggleLike(viewModel.selectedSong.value!!) },
-                                        onAddToPlaylist = {
-                                            viewModel.songToAddToPlaylist.value = viewModel.selectedSong.value
-                                            viewModel.showAddToPlaylistSheet.value = true
-                                        },
-                                        onBoundsChange = {},
-                                        playbackPosition = playbackPosition.longValue,
-                                        duration = duration.longValue
-                                )
-                            }
-                        }
-                        if (!showArtistDetail && !showAlbumDetail) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.background
-                            ) {
-                                NavigationBarItem(
-                                        icon = {
-                                            Icon(Icons.Filled.Home, contentDescription = "Home")
-                                        },
-                                        label = { Text("Home") },
-                                        selected = selectedTab == 0,
-                                        onClick = {
-                                            NeotuneHaptics.playTick(view)
-                                            selectedTab = 0
-                                        }
-                                )
-                                NavigationBarItem(
-                                        icon = {
-                                            Icon(
-                                                    Icons.Filled.Search,
-                                                    contentDescription = "Search"
-                                            )
-                                        },
-                                        label = { Text("Search") },
-                                        selected = selectedTab == 1,
-                                        onClick = {
-                                            NeotuneHaptics.playTick(view)
-                                            selectedTab = 1
-                                        }
-                                )
-                                NavigationBarItem(
-                                        icon = {
-                                            Icon(
-                                                    Icons.Filled.LibraryMusic,
-                                                    contentDescription = "Library"
-                                            )
-                                        },
-                                        label = { Text("Library") },
-                                        selected = selectedTab == 2,
-                                        onClick = {
-                                            NeotuneHaptics.playTick(view)
-                                            selectedTab = 2
-                                        }
-                                )
-                            }
+        val surfaceColor = MaterialTheme.colorScheme.background
+        CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
+        ) {
+        Column(modifier = Modifier.fillMaxSize().background(surfaceColor)) {
+            val contentInsetsModifier = if (showTabs) {
+                Modifier.statusBarsPadding()
+            } else {
+                Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .let { m ->
+                        if (liveBackdropActive) {
+                            m.layerBackdrop(appBackdrop)
+                        } else {
+                            m
                         }
                     }
-                    }
-                }
-        ) { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-
-            // Album Detail
-            AnimatedVisibility(
-                    visible = showAlbumDetail,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.fillMaxSize()
-            ) { AlbumDetailScreen(viewModel = viewModel, onBack = { showAlbumDetail = false }) }
-
-            // Artist Detail
-            AnimatedVisibility(
-                    visible = showArtistDetail && !showAlbumDetail,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.fillMaxSize()
+                    .then(if (useLiquidGlass) Modifier.nestedScroll(scrollConnection) else Modifier)
+                    .then(contentInsetsModifier)
             ) {
-                ArtistDetailScreen(
-                        viewModel = viewModel,
-                        onBack = { showArtistDetail = false },
-                        onSongClick = { song ->
-                            viewModel.selectSong(song)
-                            showSheet = true
-                        },
-                        onAlbumClick = { album ->
-                            album.browseId?.let {
-                                viewModel.loadAlbumDetails(it)
-                                showAlbumDetail = true
-                            }
-                        }
-                )
+
+            val currentDestination = when {
+                showAlbumDetail -> NeoDestination.AlbumDetail
+                showArtistDetail -> NeoDestination.ArtistDetail
+                selectedTab == 1 && showPlaylistDetail && selectedPlaylistName != null ->
+                    NeoDestination.PlaylistDetail(selectedPlaylistName!!)
+                selectedTab == 1 && showLikedSongs -> NeoDestination.LikedSongs
+                selectedTab == 1 && showDownloads -> NeoDestination.Downloads
+                else -> NeoDestination.Tab(selectedTab)
             }
 
-            // Main tab content
-            AnimatedVisibility(
-                    visible = !showAlbumDetail && !showArtistDetail,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                    modifier = Modifier.fillMaxSize()
-            ) {
-                when (selectedTab) {
-                    0 ->
-                            HomeScreen(
-                                    viewModel = viewModel,
-                                    onSongClick = { song ->
+            AnimatedContent(
+                targetState = currentDestination,
+                contentKey = { it.key },
+                transitionSpec = {
+                    val tabSwap = initialState is NeoDestination.Tab && targetState is NeoDestination.Tab
+                    if (tabSwap) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "mainContent",
+            ) { destination ->
+                tabStates.SaveableStateProvider(destination.key) {
+                    when (destination) {
+                        NeoDestination.AlbumDetail -> AlbumDetailScreen(
+                            viewModel = viewModel,
+                            onBack = { showAlbumDetail = false },
+                        )
+                        NeoDestination.ArtistDetail -> ArtistDetailScreen(
+                            viewModel = viewModel,
+                            onBack = { showArtistDetail = false },
+                            onSongClick = { song ->
+                                viewModel.selectSong(song)
+                                showSheet = true
+                            },
+                            onAlbumClick = { album ->
+                                album.browseId?.let {
+                                    viewModel.loadAlbumDetails(it)
+                                    showAlbumDetail = true
+                                }
+                            },
+                        )
+                        is NeoDestination.PlaylistDetail -> {
+                            val playlistName = destination.name
+                            val songs = viewModel.playlists.value[playlistName] ?: emptyList()
+                            PlaylistDetailScreen(
+                                playlistName = playlistName,
+                                songs = songs,
+                                onBack = {
+                                    showPlaylistDetail = false
+                                    selectedPlaylistName = null
+                                },
+                                onSongClick = { song ->
+                                    viewModel.playPlaylistSong(playlistName, song)
+                                    showSheet = true
+                                },
+                                onRemoveSong = { song ->
+                                    viewModel.removeSongFromPlaylist(playlistName, song)
+                                },
+                                onPlaylistRenamed = { newName ->
+                                    selectedPlaylistName = newName
+                                },
+                                viewModel = viewModel,
+                                isPlaying = isPlaying.value,
+                                onPlayPauseToggle = { viewModel.togglePlayback() },
+                            )
+                        }
+                        NeoDestination.LikedSongs -> LikedSongsScreen(
+                            likedSongs = viewModel.likedSongs.value,
+                            onBack = { showLikedSongs = false },
+                            onSongClick = { song ->
+                                viewModel.selectSong(song)
+                                showSheet = true
+                            },
+                            viewModel = viewModel,
+                        )
+                        NeoDestination.Downloads -> DownloadsScreen(
+                            onBack = { showDownloads = false },
+                            onSongClick = { song ->
+                                viewModel.selectSong(song)
+                                showSheet = true
+                            },
+                            viewModel = viewModel,
+                        )
+                        is NeoDestination.Tab -> when (destination.index) {
+                            0 -> {
+                                val onHomeSongClick = remember(viewModel) {
+                                    { song: SongResult ->
                                         viewModel.selectSong(song)
                                         showSheet = true
-                                    },
-                                    onSettingsClick = { showSettings = true }
+                                    }
+                                }
+                                val onHomeSongLongClick = remember {
+                                    { song: SongResult -> homeOptionsSong = song }
+                                }
+                                val onHomeChartClick = remember(viewModel) {
+                                    { id: String ->
+                                        viewModel.loadAlbumDetails(id)
+                                        showAlbumDetail = true
+                                    }
+                                }
+                                val onHomeRefresh = remember(viewModel) { { viewModel.refreshHome() } }
+                                val onHomeRetry = remember(viewModel) { { viewModel.retryHome() } }
+                                val onHomeCountrySelected = remember(viewModel) { { code: String -> viewModel.setChartCountry(code) } }
+                                val onHomeSearchClick = remember(selectTab) { { selectTab(2) } }
+                                val onHomeSettingsClick = remember { { showSettings = true } }
+                                HomeScreen(
+                                    state = homeUiState,
+                                    listState = homeListState,
+                                    rowStateFor = rowStateFor,
+                                    onSongClick = onHomeSongClick,
+                                    onSongLongClick = onHomeSongLongClick,
+                                    onChartClick = onHomeChartClick,
+                                    onRefresh = onHomeRefresh,
+                                    onRetry = onHomeRetry,
+                                    onCountrySelected = onHomeCountrySelected,
+                                    onSearchClick = onHomeSearchClick,
+                                    onSettingsClick = onHomeSettingsClick,
+                                    artworkMotion = !showSheet,
+                                )
+                            }
+                            2 -> YouTubeMusicSearchScreen(
+                                focusRequested = focusSearch,
+                                onFocusHandled = { focusSearch = false },
+                                searchResults = viewModel.searchResults.value,
+                                isLoading = viewModel.isLoading.value,
+                                error = viewModel.error.value,
+                                onSongClick = { song ->
+                                    viewModel.selectSong(song)
+                                    showSheet = true
+                                },
+                                onArtistClick = { artist ->
+                                    artist.browseId?.let {
+                                        viewModel.loadArtistDetails(it)
+                                        showArtistDetail = true
+                                    }
+                                },
+                                onCollectionClick = { browseId ->
+                                    viewModel.loadAlbumDetails(browseId)
+                                    showAlbumDetail = true
+                                },
+                                viewModel = viewModel,
                             )
-                    1 ->
-                            YouTubeMusicSearchScreen(
-                                    searchResults = viewModel.searchResults.value,
-                                    isLoading = viewModel.isLoading.value,
-                                    error = viewModel.error.value,
-                                    onSongClick = { song ->
-                                        viewModel.selectSong(song)
-                                        showSheet = true
-                                    },
-                                    onArtistClick = { artist ->
-                                        artist.browseId?.let {
-                                            viewModel.loadArtistDetails(it)
-                                            showArtistDetail = true
-                                        }
-                                    },
-                                    onAlbumClick = { album ->
-                                        album.browseId?.let {
-                                            viewModel.loadAlbumDetails(it)
-                                            showAlbumDetail = true
-                                        }
-                                    },
-                                    viewModel = viewModel
-                            )
-                    2 -> {
-                        when {
-                            showPlaylistDetail && selectedPlaylistName != null -> {
-                                val songs =
-                                        viewModel.playlists.value[selectedPlaylistName]
-                                                ?: emptyList()
-                                PlaylistDetailScreen(
-                                        playlistName = selectedPlaylistName!!,
-                                        songs = songs,
-                                        onBack = {
-                                            showPlaylistDetail = false
-                                            selectedPlaylistName = null
-                                        },
-                                        onSongClick = { song ->
-                                            viewModel.selectSong(song)
-                                            showSheet = true
-                                        },
-                                        onRemoveSong = { song ->
-                                            viewModel.removeSongFromPlaylist(
-                                                    selectedPlaylistName!!,
-                                                    song
-                                            )
-                                        },
-                                        onPlaylistRenamed = { newName ->
-                                            selectedPlaylistName = newName
-                                        },
-                                        viewModel = viewModel,
-                                        isPlaying = isPlaying.value,
-                                        onPlayPauseToggle = {
-                                            if (isPlaying.value) controller?.pause() else controller?.play()
-                                        }
-                                )
-                            }
-                            showLikedSongs -> {
-                                LikedSongsScreen(
-                                        likedSongs = viewModel.likedSongs.value,
-                                        onBack = { showLikedSongs = false },
-                                        onSongClick = { song ->
-                                            viewModel.selectSong(song)
-                                            showSheet = true
-                                        },
-                                        viewModel = viewModel
-                                )
-                            }
-                            showDownloads -> {
-                                DownloadsScreen(
-                                        onBack = { showDownloads = false },
-                                        onSongClick = { song ->
-                                            viewModel.selectSong(song)
-                                            showSheet = true
-                                        },
-                                        viewModel = viewModel
-                                )
-                            }
                             else -> LibraryScreen(
-                                         onPlaylistClick = { playlistName ->
-                                             selectedPlaylistName = playlistName
-                                             showPlaylistDetail = true
-                                         },
-                                         onLikedSongsClick = { showLikedSongs = true },
-                                         onDownloadsClick = { showDownloads = true },
-                                         viewModel = viewModel
-                                 )
+                                onPlaylistClick = { playlistName ->
+                                    selectedPlaylistName = playlistName
+                                    showPlaylistDetail = true
+                                },
+                                onLikedSongsClick = { showLikedSongs = true },
+                                onDownloadsClick = { showDownloads = true },
+                                viewModel = viewModel,
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Delete Playlist Dialog
-        if (showDeletePlaylistDialog && playlistToDelete != null) {
-            AlertDialog(
-                    onDismissRequest = { showDeletePlaylistDialog = false },
-                    title = { Text("Delete Playlist") },
-                    text = { Text("Are you sure you want to delete '$playlistToDelete'?") },
-                    confirmButton = {
-                        TextButton(
-                                onClick = {
-                                    viewModel.deletePlaylist(playlistToDelete!!)
-                                    showDeletePlaylistDialog = false
-                                    playlistToDelete = null
-                                }
-                        ) { Text("Delete") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showDeletePlaylistDialog = false }) {
-                            Text("Cancel")
-                        }
-                    }
+        homeOptionsSong?.let { song ->
+            val isDownloaded = viewModel.downloadedSongs.value.containsKey(song.videoId)
+            val isDownloading = viewModel.activeDownloads.value.contains(song.videoId)
+            SongOptionsSheet(
+                song = song,
+                isLiked = viewModel.isLiked(song),
+                onDismiss = { homeOptionsSong = null },
+                onPlayNext = { viewModel.playNext(song) },
+                onAddToPlaylist = {
+                    viewModel.songToAddToPlaylist.value = song
+                    viewModel.showAddToPlaylistSheet.value = true
+                },
+                onAddToQueue = { viewModel.addToQueue(song) },
+                onLike = { viewModel.toggleLike(song) },
+                onViewArtist = { song.artist?.let { viewModel.searchAndNavigateToArtist(it) } },
+                onViewAlbum = { song.album?.let { viewModel.searchAndNavigateToAlbum(it) } },
+                isDownloaded = isDownloaded,
+                isDownloading = isDownloading,
+                onDownloadToggle = { viewModel.toggleDownload(song) },
             )
         }
 
         // Mini Playlist Selection Sheet
         val showAddToPlaylistSheet by viewModel.showAddToPlaylistSheet
         val songToAddToPlaylist by viewModel.songToAddToPlaylist
-        if (showAddToPlaylistSheet && songToAddToPlaylist != null) {
+        if (showAddToPlaylistSheet && songToAddToPlaylist != null && !showMiniCreatePlaylistDialog) {
             AddToPlaylistSheet(
                     playlists = viewModel.playlists.value,
                     onPlaylistSelected = { playlistName ->
@@ -621,62 +635,150 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         }
 
         if (showMiniCreatePlaylistDialog) {
-            AlertDialog(
-                    onDismissRequest = { showMiniCreatePlaylistDialog = false },
-                    title = { Text("Create New Playlist") },
-                    text = {
-                        OutlinedTextField(
-                                value = newMiniPlaylistName,
-                                onValueChange = { newMiniPlaylistName = it },
-                                label = { Text("Playlist Name") }
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                                onClick = {
-                                    if (newMiniPlaylistName.isNotBlank()) {
-                                        viewModel.createPlaylist(newMiniPlaylistName)
-                                        songToAddToPlaylist?.let { song ->
-                                            viewModel.addSongToPlaylist(newMiniPlaylistName, song)
+            PlaylistNameDialog(viewModel.playlists.value.keys, onDismiss = { showMiniCreatePlaylistDialog = false }) { name ->
+                songToAddToPlaylist?.let { viewModel.addSongToPlaylist(name, it) }
+                viewModel.showAddToPlaylistSheet.value = false
+                viewModel.songToAddToPlaylist.value = null
+                showMiniCreatePlaylistDialog = false
+            }
+        }
+        if (!useLiquidGlass && showTabs) {
+            Column {
+                val coroutineScope = rememberCoroutineScope()
+                val miniSong = viewModel.selectedSong.value
+                AnimatedVisibility(
+                    visible = miniSong != null,
+                    enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+                    exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 })
+                ) {
+                    Box(
+                        modifier =
+                            miniModifier.offset { IntOffset(horizontalOffset.value.roundToInt(), 0) }
+                                .draggable(
+                                    orientation = Orientation.Vertical,
+                                    state = rememberDraggableState { dragPlayer(it) },
+                                    onDragStopped = { releasePlayer(it) }
+                                ).draggable(
+                                    orientation = Orientation.Horizontal,
+                                    state = rememberDraggableState { delta ->
+                                        coroutineScope.launch {
+                                            horizontalOffset.snapTo(horizontalOffset.value + delta)
                                         }
-                                        viewModel.showAddToPlaylistSheet.value = false
-                                        viewModel.songToAddToPlaylist.value = null
-                                        showMiniCreatePlaylistDialog = false
-                                        newMiniPlaylistName = ""
+                                    },
+                                    onDragStarted = {
+                                        NeotuneHaptics.playGestureStart(view)
+                                        coroutineScope.launch {
+                                            horizontalOffset.snapTo(0f)
+                                        }
+                                    },
+                                    onDragStopped = { velocity ->
+                                        coroutineScope.launch {
+                                            if (horizontalOffset.value < -150f || velocity < -500f) {
+                                                NeotuneHaptics.playGestureActivate(view)
+                                                viewModel.playNext()
+                                            } else if (horizontalOffset.value > 150f || velocity > 500f) {
+                                                NeotuneHaptics.playGestureActivate(view)
+                                                viewModel.playPrevious()
+                                            }
+                                            horizontalOffset.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
                                     }
-                                }
-                        ) { Text("Create") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { showMiniCreatePlaylistDialog = false }) { Text("Cancel") }
+                                )
+                    ) {
+                        if (miniSong != null) AnimatedMiniPlayer(
+                            song = miniSong,
+                            isPlaying = isPlaying.value,
+                            onPlayPause = { viewModel.togglePlayback() },
+                            onClick = { showSheet = true },
+                            isLiked = viewModel.isLiked(miniSong),
+                            onLike = { viewModel.toggleLike(miniSong) },
+                            onAddToPlaylist = {
+                                viewModel.songToAddToPlaylist.value = viewModel.selectedSong.value
+                                viewModel.showAddToPlaylistSheet.value = true
+                            },
+                            position = playbackPosition,
+                            durationMs = durationMs,
+                        )
                     }
-            )
+                }
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.background
+                ) {
+                    glassTabs.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = {
+                                NeotuneHaptics.playTick(view)
+                                selectTab(index)
+                            },
+                            icon = { Icon(tab.icon, contentDescription = null) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
         }
 
-        // Settings Screen Overlay
-        AnimatedVisibility(
-                visible = showSettings,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.fillMaxSize()
-        ) {
-            SettingsScreen(
-                    viewModel = viewModel,
-                    onBack = { showSettings = false }
-            )
-        }
+    } // End the page and its in-layout navigation bar.
+
+    if (useLiquidGlass && showTabs) {
+        com.example.neotune.ui.components.BottomFadeScrim(
+            withMiniPlayer = hasSelectedSong,
+            pageColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        com.example.neotune.ui.components.FloatingBarsTapGuard(
+            barsHeight = { glassHeightPx.intValue },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        GlassNavBarHost(
+            viewModel = viewModel,
+            isPlaying = isPlaying,
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 600.dp)
+                .onSizeChanged { glassHeightPx.intValue = it.height },
+            miniModifier = miniModifier,
+            tabs = glassTabs,
+            selectedIndex = selectedTab,
+            onTabSelected = selectTab,
+            scrollConnection = scrollConnection,
+            onExpand = remember { { showSheet = true } },
+            onPull = ::dragPlayer,
+            onPullEnd = ::releasePlayer,
+        )
+    }
+
+    // Settings Screen Overlay (placed in outer Box so its Scaffold handles insets cleanly)
+    AnimatedVisibility(
+            visible = showSettings,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+    ) {
+        SettingsScreen(
+                viewModel = viewModel,
+                onBack = { showSettings = false }
+        )
     }
 
     // Expanded Player Sheet
     if (isSheetActive && viewModel.selectedSong.value != null) {
-        val scrimAlpha = (1f - (sheetOffset.value / parentHeightPx.coerceAtLeast(1f))).coerceIn(0f, 1f) * 0.6f
-        val coroutineScope = rememberCoroutineScope()
-
-        // Scrim background
+        // Scrim background — skipped when opaque player covers the full viewport
         Box(
                 modifier =
                         Modifier.fillMaxSize()
-                                .background(Color.Black.copy(alpha = scrimAlpha))
+                                .drawBehind {
+                                    val fraction = (playerOffset() / parentHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                    val alpha = (1f - fraction) * 0.6f
+                                    if (fraction > 0.001f && alpha > 0f) {
+                                        drawRect(Color.Black.copy(alpha = alpha))
+                                    }
+                                }
                                 .pointerInput(Unit) {
                                     detectTapGestures { showSheet = false }
                                 }
@@ -685,87 +787,105 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         Box(
                 modifier =
                         Modifier.fillMaxSize()
-                                .offset { IntOffset(0, sheetOffset.value.roundToInt()) }
-                                .pointerInput(Unit) {
-                                    detectDragGestures(
-                                            onDragStart = { isDragging = true },
-                                            onDragEnd = {
-                                                isDragging = false
-                                                coroutineScope.launch {
-                                                    if (sheetOffset.value > 150f) {
-                                                        showSheet = false
-                                                    } else {
-                                                        sheetOffset.animateTo(
-                                                                targetValue = 0f,
-                                                                animationSpec =
-                                                                        spring(
-                                                                                dampingRatio =
-                                                                                        0.85f,
-                                                                                stiffness =
-                                                                                        Spring
-                                                                                                .StiffnessMediumLow
-                                                                        )
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                isDragging = false
-                                                coroutineScope.launch {
-                                                    sheetOffset.animateTo(
-                                                            targetValue = 0f,
-                                                            animationSpec =
-                                                                    spring(
-                                                                            dampingRatio =
-                                                                                    0.85f,
-                                                                            stiffness =
-                                                                                    Spring
-                                                                                            .StiffnessMediumLow
-                                                                    )
-                                                    )
-                                                }
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                val newOffset =
-                                                        (sheetOffset.value + dragAmount.y)
-                                                                .coerceAtLeast(0f)
-                                                coroutineScope.launch {
-                                                    sheetOffset.snapTo(newOffset)
-                                                }
-                                            }
-                                    )
+                                .graphicsLayer {
+                                    val t = collapsedFraction()
+                                    val bounds = miniBoundsHolder.rect
+                                    transformOrigin = TransformOrigin(0f, 0f)
+                                    translationX = bounds.left * t
+                                    translationY = (if (bounds.isEmpty) size.height else bounds.top) * t
+                                    if (!bounds.isEmpty) {
+                                        scaleX = 1f + (bounds.width / size.width - 1f) * t
+                                        scaleY = scaleX
+                                    }
+                                    if (t > 0.001f) {
+                                        shape = sheetShape
+                                        clip = true
+                                    } else {
+                                        clip = false
+                                    }
+                                    alpha = (1f - t * t).coerceIn(0f, 1f)
                                 }
+
         ) {
             key(viewModel.selectedSong.value!!.videoId) {
                 ExpandedPlayerSheet(
                         song = viewModel.selectedSong.value!!,
                         isPlaying = isPlaying.value,
-                        playbackPosition = playbackPosition.longValue,
-                        duration = duration.longValue,
+                        position = playbackPosition,
+                        duration = durationMs,
                         onPlayPause = {
-                            if (isPlaying.value) controller?.pause()
-                            else controller?.play()
+                            viewModel.togglePlayback()
                         },
                         onSeek = { position: Long -> controller?.seekTo(position) },
                         onClose = { showSheet = false },
+                        onPull = ::dragPlayer,
+                        onPullEnd = ::releasePlayer,
                         onNext = { viewModel.playNext() },
                         onPrevious = { viewModel.playPrevious() },
                         isLiked = viewModel.isLiked(viewModel.selectedSong.value!!),
                         onLike = { viewModel.toggleLike(viewModel.selectedSong.value!!) },
-                        isLooping = viewModel.isLooping.value,
+                        repeatMode = viewModel.loopMode.intValue,
                         onToggleLoop = { viewModel.toggleLoop() },
-                        onAddToPlaylist = { playlistName: String ->
-                            viewModel.addSongToPlaylist(
-                                    playlistName,
-                                    viewModel.selectedSong.value!!
-                            )
+                        onAddToPlaylist = {
+                            viewModel.songToAddToPlaylist.value = viewModel.selectedSong.value
+                            viewModel.showAddToPlaylistSheet.value = true
                         },
-                        onCreatePlaylist = { name: String -> viewModel.createPlaylist(name) },
                         viewModel = viewModel
                 )
             }
         }
     }
+    }
+    }
 }
+}
+
+@Composable
+private fun GlassNavBarHost(
+    viewModel: SearchViewModel,
+    isPlaying: State<Boolean>,
+    modifier: Modifier,
+    miniModifier: Modifier,
+    tabs: List<com.example.neotune.ui.components.BottomTab>,
+    selectedIndex: Int,
+    onTabSelected: (Int) -> Unit,
+    scrollConnection: com.example.neotune.ui.components.floatingtabbar.FloatingTabBarScrollConnection,
+    onExpand: () -> Unit,
+    onPull: (Float) -> Unit,
+    onPullEnd: (Float) -> Unit,
+) {
+    val currentTrack = viewModel.selectedSong.value
+    val dockSong = remember(currentTrack) { currentTrack?.toSong() }
+    val playing = isPlaying.value
+    val buffering = viewModel.isBuffering.value
+    val onPlayPause = remember(viewModel) { { viewModel.togglePlayback() } }
+    val onNext = remember(viewModel) { { viewModel.playNext() } }
+    val handlePull = remember(onPull) { { delta: Float -> onPull(delta) } }
+    val handlePullEnd = remember(onPullEnd) { { velocity: Float -> onPullEnd(velocity) } }
+    GlassNavBar(
+        modifier = modifier,
+        miniModifier = miniModifier,
+        tabs = tabs,
+        selectedIndex = selectedIndex,
+        onTabSelected = onTabSelected,
+        scrollConnection = scrollConnection,
+        song = dockSong,
+        isPlaying = playing,
+        isLoading = buffering,
+        onPlayPause = onPlayPause,
+        onNext = onNext,
+        onExpand = onExpand,
+        onPull = handlePull,
+        onPullEnd = handlePullEnd,
+    )
+}
+
+private sealed interface NeoDestination {
+    val key: String
+    data class Tab(val index: Int) : NeoDestination { override val key = "tab:$index" }
+    data class PlaylistDetail(val name: String) : NeoDestination { override val key = "detail:playlist:$name" }
+    data object LikedSongs : NeoDestination { override val key = "detail:liked" }
+    data object Downloads : NeoDestination { override val key = "detail:downloads" }
+    data object ArtistDetail : NeoDestination { override val key = "detail:artist" }
+    data object AlbumDetail : NeoDestination { override val key = "detail:album" }
 }

@@ -1,11 +1,12 @@
 package com.example.neotune.ui.screens
 
+import com.example.neotune.ui.components.LocalDockClearance
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
@@ -13,6 +14,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
+import com.example.neotune.ui.components.PlaylistNameDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.example.neotune.Playlist
 import com.example.neotune.PlaylistCard
 import com.example.neotune.SearchViewModel
-import com.example.neotune.SongResult
 import androidx.compose.ui.platform.LocalView
 import com.example.neotune.ui.components.NeotuneHaptics
 
@@ -42,42 +43,28 @@ fun LibraryScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
-    var newPlaylistName by remember { mutableStateOf("") }
     var activePlaylistForSheet by remember { mutableStateOf<String?>(null) }
     var showOptionsSheet by remember { mutableStateOf(false) }
 
-    Scaffold(
-            floatingActionButton = {
-                FloatingActionButton(
-                        onClick = {
-                            NeotuneHaptics.playClick(view)
-                            showCreateDialog = true
-                        },
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ) { Icon(Icons.Filled.Add, contentDescription = "New Playlist") }
-            },
-            containerColor = androidx.compose.ui.graphics.Color.Transparent
-    ) { paddingValues ->
-        Column(
-                Modifier.fillMaxSize()
-                        .padding(paddingValues)
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                    "Library",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(Modifier.height(24.dp))
+            Text("Library", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            FilledTonalIconButton(onClick = {
+                NeotuneHaptics.playClick(view)
+                showCreateDialog = true
+            }) { Icon(Icons.Filled.Add, contentDescription = "New playlist") }
+        }
 
-            LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 80.dp)
-            ) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(144.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 20.dp + LocalDockClearance.current.value)
+        ) {
                 // Dedicated Liked Songs card
                 item {
                     PlaylistCard(
@@ -132,7 +119,6 @@ fun LibraryScreen(
                             }
                     )
                 }
-            }
         }
     }
 
@@ -191,59 +177,18 @@ fun LibraryScreen(
 
     // --- Create Playlist Dialog ---
     if (showCreateDialog) {
-        AlertDialog(
-                onDismissRequest = { showCreateDialog = false },
-                title = { Text("Create New Playlist") },
-                text = {
-                    OutlinedTextField(
-                            value = newPlaylistName,
-                            onValueChange = { newPlaylistName = it },
-                            label = { Text("Playlist Name") },
-                            singleLine = true
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                            onClick = {
-                                if (newPlaylistName.isNotBlank()) {
-                                    viewModel.createPlaylist(newPlaylistName)
-                                    showCreateDialog = false
-                                    newPlaylistName = ""
-                                }
-                            }
-                    ) { Text("Create") }
-                },
-                dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") } }
-        )
+        PlaylistNameDialog(playlists.keys, onDismiss = { showCreateDialog = false }) { name ->
+            viewModel.createPlaylist(name)
+            showCreateDialog = false
+        }
     }
 
-    // --- Rename Playlist Dialog ---
     if (showRenameDialog && activePlaylistForSheet != null) {
         val playlistName = activePlaylistForSheet!!
-        var tempName by remember { mutableStateOf(playlistName) }
-        AlertDialog(
-                onDismissRequest = { showRenameDialog = false },
-                title = { Text("Rename Playlist") },
-                text = {
-                    OutlinedTextField(
-                            value = tempName,
-                            onValueChange = { tempName = it },
-                            label = { Text("Playlist Name") },
-                            singleLine = true
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                            onClick = {
-                                if (tempName.isNotBlank()) {
-                                    viewModel.renamePlaylist(playlistName, tempName)
-                                    showRenameDialog = false
-                                }
-                            }
-                    ) { Text("Save") }
-                },
-                dismissButton = { TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") } }
-        )
+        PlaylistNameDialog(playlists.keys, playlistName, onDismiss = { showRenameDialog = false }) { name ->
+            viewModel.renamePlaylist(playlistName, name)
+            showRenameDialog = false
+        }
     }
 
     // --- Delete Playlist Dialog ---

@@ -1,96 +1,82 @@
 <p align="center">
-  <img src="assets/logo.png" width="128" height="128" alt="Neotune Logo" />
+  <img src="assets/logo.png" width="128" height="128" alt="NeoTune Logo" />
 </p>
 
-<h1 align="center">Neotune</h1>
+<h1 align="center">NeoTune</h1>
 
 <p align="center">
-  A premium, modern music streaming client designed for Android, backed by an automated FastAPI server. Built with a sleek Material 3 layout, Neotune replicates the buttery-smooth, gestural, and atmospheric aesthetics of premium modern streaming platforms.
+  A native, 100% serverless, account-free Android music streaming and offline playback client built with Kotlin, Jetpack Compose, Media3, and Liquid Glass.
 </p>
 
 <p align="center">
-  <a href="https://developer.android.com/"><img src="https://img.shields.io/badge/Platform-Android-green.svg?style=flat-square&logo=android" alt="Android" /></a>
-  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/Language-Kotlin-purple.svg?style=flat-square&logo=kotlin" alt="Kotlin" /></a>
-  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/Backend-FastAPI-blue.svg?style=flat-square&logo=fastapi" alt="FastAPI" /></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-green.svg?style=flat-square&logo=android" alt="Android 8.0+" />
+  <img src="https://img.shields.io/badge/Kotlin-2.3.20-purple.svg?style=flat-square&logo=kotlin" alt="Kotlin" />
+  <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-blue.svg?style=flat-square&logo=jetpackcompose" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-orange.svg?style=flat-square" alt="GPL-3.0-or-later" />
 </p>
 
 ---
 
-## ✨ Features Showcase
+## Features
 
-### 🆓 Completely Free & No Account Needed
-* **Zero Subscriptions or Ads**: Enjoy unlimited music without paywalls or interruptive advertisements.
-* **Instant Playback**: No sign-ups, no login sheets, and no accounts required. Just open the app and start listening to your favorite tracks!
+### Serverless & Account-Free
+- **Zero Login or External Server**: Direct on-device YouTube Music discovery, search, artist/album/playlist browsing, radio/autoplay, and audio stream resolution powered by `InnerTubeX`, `NewPipeExtractor`, and a WebView BotGuard PoToken minter—no external backend server, Google sign-in, or cookies required.
+- **Home Feed & Regional Charts**: Offline-capable stale-while-revalidate caches for Trending charts, listening-history-seeded Quick Picks, Keep Listening history, and country-selectable regional charts.
 
-### 🎨 Stunning Modern Themes
-* **Dynamic Ambient Glow**: The player background extracts colors from the active album art in real-time, creating a gorgeous atmospheric gradient that smoothly cross-fades as you skip tracks.
-* **Pitch-Black AMOLED Mode**: A custom, energy-saving deep black theme tailored for OLED displays.
-* **Vibrant Accent Presets**: Customize the UI instantly with 5 gorgeous preset accent colors (Purple, Green, Blue, Pink, Orange) that dynamically recolor buttons, tabs, and playback sliders.
+### Media3 Playback & Audio Engine
+- **Service-Owned Playback**: `PlaybackService` (`MediaSessionService`) manages ExoPlayer, `StableSessionPlayer`, `AudioCache` (`SimpleCache` + `DynamicLruCacheEvictor` + `ChunkedDataSource`), a three-tier queue (`USER_QUEUE`, `CONTEXT`, `AUTOPLAY`), shuffle, repeat modes, autoplay, sleep timer, and automatic stream URL expiration recovery.
+- **Audio DSP & Effects**: 7-band parametric equalizer (`EqualizerProcessor` with 16 presets + Custom), loudness normalization (`LoudnessProcessor`), peak limiter (`PeakLimiter`), gapless playback, configurable crossfade, and selectable streaming/download quality.
 
-### 📥 Full Offline Downloading Support
-* **Offline Audio Caching**: Save individual songs or entire playlists directly to your phone for offline playback with zero buffering.
-* **Custom Storage Limits**: Control how much space Neotune uses. Choose limits from 500 MB to 5.0 GB (or Unlimited), and Neotune will automatically manage and evict the oldest cached songs to stay under your selected limit.
-* **Local Playback Badges**: Easily identify downloaded tracks in standard listings with real-time download progress spinners and green cached checkmarks.
+### Offline Downloads & Local-First Privacy
+- **Dedicated Offline Downloads**: Atomic chunked track downloads via `DownloadManager` with cached artwork and lyrics, kept separate from the LRU streaming cache with configurable cache limits.
+- **Private by Default**: Android cloud backup is disabled (`android:allowBackup="false"`), and libraries, likes, playlists, and settings can be exported/imported locally as JSON via Storage Access Framework (`LocalBackupManager`).
 
-### 🎛️ Premium Gestural Controls
-* **Interactive Mini-Player**: Swipe left or right on the floating mini-player card to instantly skip or play previous tracks. Features realistic spring physics animations and satisfying haptic vibration feedback.
-* **Playlist Reordering**: Rearrange tracks inside your custom playlists dynamically via touch-and-drag reorder handles.
+### Liquid Glass UI & Synced Lyrics
+- **Modern Adaptive Visuals**: Ported `Kyant0/backdrop` + `FloatingTabBar` + `GlassNavBar` with spring physics, hardware-accelerated glass/frost rendering, dynamic album-art ambient gradients, AMOLED dark mode, accent presets, and automatic fallback on Android < 12 or reduced-blur mode.
+- **Synced Lyrics**: Concurrent multi-provider lyrics resolution (`LyricsRepository`: LrcRed, BetterLyrics, BiniLyrics, LyricsPlus, SimpMusicLyrics, Unison, LRCLIB, KuGou, plus YouTube/Genius support) with auto-scroll, tap-to-seek, per-track timing offset, and local caching.
 
 ---
 
-## 🚀 Features Coming Soon (Roadmap)
+## Project Structure
 
-We are constantly working to make Neotune even better! Here is what's coming in the next updates:
-* 🎤 **Real-Time Synchronized Lyrics** — Sing along with scrolling lyrics support.
-* 🎛️ **Advanced Audio Equalizer** — Customize your audio profiles and bass-boost presets.
-* 🚗 **Android Auto Support** — Bring the Neotune premium gestural player safely to your car dashboard.
-* 💾 **Playlist Backups** — Export and import library backups easily.
-
----
-
-## 📂 Project Architecture
-
-```
+```text
 Neotune/
-├── app/                  # Jetpack Compose Android Application (Kotlin)
-└── backend/              # Unified FastAPI API Server (Python 3)
+├── app/                     # Android app (Jetpack Compose, Media3, Coil 3, InnerTube)
+├── macrobenchmark/          # Startup & frame-timing Macrobenchmark suite
+├── assets/                  # Branding assets
+└── UPSTREAM_ATTRIBUTION.md  # Ported BitChord/upstream components & license notices
 ```
 
 ---
 
-## 🚀 Quick Start Guide
+## Build & Test
 
-### 1. Launch the API Server
-Ensure you have Python 3.8+ installed. You can launch the server using either of these simple methods:
+**Requirements:** Android Studio / Android SDK (`compileSdk = 37`, `minSdk = 26`, `targetSdk = 36`) and JDK 17+.
 
-* **Method A (Lightweight Release - Recommended)**:
-  1. Head over to the **[Releases](../../releases)** page and download the lightweight **`Neotune-Server.zip`** package.
-  2. Extract the zip file on your computer.
-  3. Navigate to the extracted folder in your terminal, and install the requirements & run:
-     ```bash
-     pip install -r requirements.txt
-     python run.py
-     ```
-* **Method B (Cloned Git Source)**:
-  1. Clone this repository and navigate to the `backend/` directory in your terminal.
-  2. Install requirements & run:
-     ```bash
-     pip install -r requirements.txt
-     python run.py
-     ```
+```bash
+# Run unit tests
+./gradlew testDebugUnitTest
 
-The unified launcher will automatically discover your computer's local IP address, update the `yt-dlp` extraction binaries, check for zombie port conflicts on port `8000`, and boot up the FastAPI server.
+# Build debug APK
+./gradlew assembleDebug
 
-### 2. Install & Connect the Android App
-No need to deal with code compilation or Android Studio!
+# Build R8-minified release APK (with resource shrinking & baseline profile)
+./gradlew assembleRelease
 
-1. Head over to the **[Releases](../../releases)** page of this repository.
-2. Download the latest compiled **`Neotune.apk`** file and install it directly on your Android phone.
-3. **Connect to your Server**: Open the Neotune App on your phone -> Navigate to **Settings** -> tap **Connection** -> enter the local IP address displayed by the backend terminal launcher (e.g., `http://192.168.1.15:8000`) and tap **Check Connection** to run diagnostics and instantly connect!
+# Run Macrobenchmarks on a connected Android device
+./gradlew :macrobenchmark:connectedBenchmarkAndroidTest
+```
 
 ---
 
-## 🛠️ Built With
+## Tech Stack
 
-* **Android Client**: Jetpack Compose, Media3 & ExoPlayer, Coil, Kotlin Serialization.
-* **API Backend**: FastAPI, yt-dlp, ytmusicapi.
+- **UI & Graphics**: Kotlin, Jetpack Compose, Material 3, Coil 3, Haze, Kyant0 Backdrop, Palette, AndroidX Metrics (`JankStats`)
+- **Media & DSP**: AndroidX Media3 (`ExoPlayer`, `MediaSessionService`, DASH/HLS/OkHttp datasources), custom EQ/loudness/limiter audio processors
+- **Networking & Extraction**: Ktor (`OkHttp` engine), Kotlinx Serialization, `InnerTubeX`, `NewPipeExtractor`, `QuickJS`, `Rhino`
+
+---
+
+## Attribution & License
+
+NeoTune incorporates and adapts open-source components (including **BitChord v1.10.1**, **NewPipeExtractor**, **Echo-Music**, **Kyant0/backdrop**, **InnerTubeX**, and others). See [UPSTREAM_ATTRIBUTION.md](UPSTREAM_ATTRIBUTION.md) for the complete component inventory, pinned versions, and **GPL-3.0-or-later** / **Apache-2.0** license details.

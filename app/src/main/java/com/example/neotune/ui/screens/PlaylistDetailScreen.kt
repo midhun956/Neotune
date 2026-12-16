@@ -1,8 +1,9 @@
 package com.example.neotune.ui.screens
 
+import com.example.neotune.ui.components.LocalDockClearance
+
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -32,8 +33,10 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material3.*
+import com.example.neotune.ui.components.PlaylistNameDialog
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -42,12 +45,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.rememberAsyncImagePainter
 import com.example.neotune.SearchViewModel
 import com.example.neotune.SongOptionsSheet
 import com.example.neotune.SongResult
 import androidx.compose.ui.platform.LocalView
+import com.example.neotune.data.model.CARD_ART_PX
+import com.example.neotune.data.model.ROW_ART_PX
 import com.example.neotune.ui.components.NeotuneHaptics
+import com.example.neotune.ui.utils.ArtworkImage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +75,20 @@ fun PlaylistDetailScreen(
     var isLocked by remember { mutableStateOf(true) }
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableStateOf(0f) }
+    var isSearchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val displayedSongs = remember(songs, isSearchActive, searchQuery) {
+        if (!isSearchActive || searchQuery.isBlank()) {
+            songs
+        } else {
+            val q = searchQuery.trim().lowercase()
+            songs.filter {
+                it.title.lowercase().contains(q) ||
+                    (it.artist?.lowercase()?.contains(q) == true)
+            }
+        }
+    }
 
     val currentSongState = viewModel.selectedSong
     val isCurrentPlaylistPlaying = currentSongState.value != null && songs.any { it.videoId == currentSongState.value?.videoId }
@@ -86,8 +105,18 @@ fun PlaylistDetailScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
             }
+            if (isSearchActive) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search in playlist") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                )
+            }
             IconButton(onClick = {
-                Toast.makeText(context, "Search inside playlist coming soon!", Toast.LENGTH_SHORT).show()
+                isSearchActive = !isSearchActive
+                if (!isSearchActive) searchQuery = ""
             }) {
                 Icon(Icons.Filled.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
             }
@@ -96,7 +125,7 @@ fun PlaylistDetailScreen(
         // --- Scrollable content ---
         LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 80.dp)
+                contentPadding = PaddingValues(bottom = 20.dp + LocalDockClearance.current.value)
         ) {
             // 1. Playlist Cover Grid
             item {
@@ -224,6 +253,7 @@ fun PlaylistDetailScreen(
                             style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     )
                     IconButton(
+                            enabled = !isSearchActive && songs.size > 1,
                             onClick = { isLocked = !isLocked },
                             modifier = Modifier.size(32.dp)
                     ) {
@@ -238,7 +268,7 @@ fun PlaylistDetailScreen(
             }
 
             // 5. Song List Rows
-            if (songs.isEmpty()) {
+            if (displayedSongs.isEmpty()) {
                 item {
                     Box(
                             modifier = Modifier.fillMaxWidth().height(200.dp),
@@ -253,7 +283,7 @@ fun PlaylistDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Text(
-                                    text = "No songs yet",
+                                    text = if (songs.isEmpty()) "No songs yet" else "No matching songs",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
                             )
@@ -261,14 +291,15 @@ fun PlaylistDetailScreen(
                     }
                 }
             } else {
-                itemsIndexed(songs) { index, song ->
+                itemsIndexed(displayedSongs, key = { _, song -> song.videoId }) { index, song ->
+                    var rowHeight by remember { mutableIntStateOf(1) }
                     val isDragging = draggedIndex == index
                     PlaylistSongRow(
                             song = song,
-                            onClick = { viewModel.playPlaylistSong(playlistName, song) },
+                            onClick = { onSongClick(song) },
                             onRemove = { onRemoveSong(song) },
                             viewModel = viewModel,
-                            isLocked = isLocked,
+                            isLocked = isLocked || isSearchActive,
                             isDragging = isDragging,
                             dragOffset = dragOffset,
                             onDragStart = { draggedIndex = index },
@@ -278,7 +309,7 @@ fun PlaylistDetailScreen(
                             },
                             onDrag = { dragAmountY ->
                                 dragOffset += dragAmountY
-                                val rowHeightPx = 200f
+                                val rowHeightPx = rowHeight.toFloat().coerceAtLeast(1f)
                                 val currentDragged = draggedIndex
                                 if (currentDragged != null) {
                                 if (dragOffset > rowHeightPx / 2f && currentDragged < songs.size - 1) {
@@ -294,7 +325,7 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                             },
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.animateItem().onSizeChanged { rowHeight = it.height }
                     )
                     HorizontalDivider(
                             modifier = Modifier.padding(start = 80.dp, end = 24.dp),
@@ -361,33 +392,11 @@ fun PlaylistDetailScreen(
 
     // --- Rename Dialog ---
     if (showRenameDialog) {
-        var tempName by remember { mutableStateOf(playlistName) }
-        AlertDialog(
-                onDismissRequest = { showRenameDialog = false },
-                title = { Text("Rename Playlist") },
-                text = {
-                    OutlinedTextField(
-                            value = tempName,
-                            onValueChange = { tempName = it },
-                            label = { Text("Playlist Name") },
-                            singleLine = true
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                            onClick = {
-                                if (tempName.isNotBlank()) {
-                                    viewModel.renamePlaylist(playlistName, tempName)
-                                    onPlaylistRenamed(tempName)
-                                    showRenameDialog = false
-                                }
-                            }
-                    ) { Text("Save") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
-                }
-        )
+        PlaylistNameDialog(viewModel.playlists.value.keys, playlistName, onDismiss = { showRenameDialog = false }) { name ->
+            viewModel.renamePlaylist(playlistName, name)
+            onPlaylistRenamed(name)
+            showRenameDialog = false
+        }
     }
 
     // --- Delete Confirmation Dialog ---
@@ -440,8 +449,9 @@ private fun PlaylistCover(
         } else if (songs.size < 4) {
             val firstSong = songs.first()
             if (firstSong.thumbnailUrl != null) {
-                Image(
-                        painter = rememberAsyncImagePainter(firstSong.thumbnailUrl),
+                ArtworkImage(
+                        url = firstSong.thumbnailUrl,
+                        basePx = CARD_ART_PX,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
@@ -464,16 +474,18 @@ private fun PlaylistCover(
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Image(
-                                painter = rememberAsyncImagePainter(songs[0].thumbnailUrl),
+                        ArtworkImage(
+                                url = songs[0].thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                         )
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Image(
-                                painter = rememberAsyncImagePainter(songs[1].thumbnailUrl),
+                        ArtworkImage(
+                                url = songs[1].thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
@@ -482,16 +494,18 @@ private fun PlaylistCover(
                 }
                 Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Image(
-                                painter = rememberAsyncImagePainter(songs[2].thumbnailUrl),
+                        ArtworkImage(
+                                url = songs[2].thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                         )
                     }
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Image(
-                                painter = rememberAsyncImagePainter(songs[3].thumbnailUrl),
+                        ArtworkImage(
+                                url = songs[3].thumbnailUrl,
+                                basePx = ROW_ART_PX,
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
@@ -540,6 +554,9 @@ private fun PlaylistSongRow(
         modifier: Modifier = Modifier
 ) {
     var showOptionsSheet by remember { mutableStateOf(false) }
+    val startDrag by rememberUpdatedState(onDragStart)
+    val moveDrag by rememberUpdatedState(onDrag)
+    val endDrag by rememberUpdatedState(onDragEnd)
 
     Row(
             modifier = modifier
@@ -560,8 +577,9 @@ private fun PlaylistSongRow(
     ) {
         // Thumbnail
         if (song.thumbnailUrl != null) {
-            Image(
-                    painter = rememberAsyncImagePainter(song.thumbnailUrl),
+            ArtworkImage(
+                    url = song.thumbnailUrl,
+                    basePx = ROW_ART_PX,
                     contentDescription = null,
                     modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
                     contentScale = ContentScale.Crop
@@ -639,12 +657,12 @@ private fun PlaylistSongRow(
                             .minimumInteractiveComponentSize()
                             .pointerInput(Unit) {
                                 detectDragGestures(
-                                        onDragStart = { onDragStart() },
-                                        onDragEnd = { onDragEnd() },
-                                        onDragCancel = { onDragEnd() },
+                                        onDragStart = { startDrag() },
+                                        onDragEnd = { endDrag() },
+                                        onDragCancel = { endDrag() },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
-                                            onDrag(dragAmount.y)
+                                            moveDrag(dragAmount.y)
                                         }
                                 )
                             },
@@ -692,13 +710,7 @@ private fun PlaylistSongRow(
                 isDownloaded = isDownloaded,
                 isDownloading = isDownloading,
                 onDownloadToggle = {
-                    if (isDownloading) {
-                        viewModel.cancelDownload(song.videoId)
-                    } else if (isDownloaded) {
-                        viewModel.removeDownload(song.videoId)
-                    } else {
-                        viewModel.downloadSong(song)
-                    }
+                    viewModel.toggleDownload(song)
                 }
         )
     }

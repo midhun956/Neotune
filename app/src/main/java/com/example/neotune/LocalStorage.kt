@@ -2,6 +2,9 @@ package com.example.neotune
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.example.neotune.data.model.ShelfItem
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -18,6 +21,53 @@ object LocalStorage {
 
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun observePlaybackLibrary(context: Context, onRecentChanged: () -> Unit, onLikesChanged: () -> Unit): () -> Unit {
+        val preferences = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            when (key) {
+                KEY_RECENTLY_PLAYED -> onRecentChanged()
+                KEY_LIKED_SONGS -> onLikesChanged()
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        return { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
+    @Serializable
+    data class ChartSnapshot(val songs: List<SongResult>, val playlists: List<ShelfItem>)
+
+    fun loadChartSnapshot(context: Context, country: String): ChartSnapshot? {
+        val cache = context.getSharedPreferences("regional_chart_$country", Context.MODE_PRIVATE)
+        val encoded = cache.getString("snapshot", null) ?: return null
+        return try {
+            json.decodeFromString<ChartSnapshot>(encoded)
+        } catch (_: SerializationException) {
+            null
+        }
+    }
+
+    fun saveChartSnapshot(context: Context, country: String, snapshot: ChartSnapshot) {
+        context.getSharedPreferences("regional_chart_$country", Context.MODE_PRIVATE)
+            .edit().putString("snapshot", json.encodeToString(snapshot)).apply()
+    }
+
+    fun loadChartCountry(context: Context): String {
+        val saved = prefs(context).getString("chart_country", null)
+        return saved?.takeIf { it in chartCountries }
+            ?: java.util.Locale.getDefault().country.takeIf { it in chartCountries } ?: "ZZ"
+    }
+
+    fun saveChartCountry(context: Context, code: String) {
+        prefs(context).edit().putString("chart_country", code).apply()
+    }
+
+    fun loadLastPlayCountry(context: Context): String? =
+        prefs(context).getString("last_play_country", null)
+
+    // Markets offered by the anonymous YouTube Music charts country menu. ZZ is worldwide.
+    val chartCountries = ("ZZ AR AU AT BE BO BR CA CL CO CR CZ DK DO EC EG SV EE FI FR DE GT HN HK HU IS IN ID IE IL IT " +
+        "JP KE LU MY MX NL NZ NI NG NO PA PY PE PH PL PT RO RU SA RS SG ZA KR ES SE CH TW TZ TH TR UG UA AE GB US UY VN ZW").split(" ")
 
     // --- Liked Songs ---
     fun saveLikedSongs(context: Context, songs: List<SongResult>) {
@@ -58,7 +108,10 @@ object LocalStorage {
     // --- Recently Played ---
     fun saveRecentlyPlayed(context: Context, songs: List<SongResult>) {
         val encoded = json.encodeToString(ListSerializer(SongResult.serializer()), songs)
-        prefs(context).edit().putString(KEY_RECENTLY_PLAYED, encoded).apply()
+        prefs(context).edit()
+            .putString(KEY_RECENTLY_PLAYED, encoded)
+            .putString("last_play_country", loadChartCountry(context))
+            .apply()
     }
 
     fun loadRecentlyPlayed(context: Context): List<SongResult> {
@@ -95,15 +148,6 @@ object LocalStorage {
 
     fun loadAmoledAccent(context: Context): String {
         return prefs(context).getString("amoled_accent_color", "purple") ?: "purple"
-    }
-
-    // --- Backend Server IP Address ---
-    fun saveBackendIp(context: Context, ip: String) {
-        prefs(context).edit().putString("backend_ip", ip).apply()
-    }
-
-    fun loadBackendIp(context: Context): String {
-        return prefs(context).getString("backend_ip", "") ?: ""
     }
 
     // --- Cache Storage Limit ---

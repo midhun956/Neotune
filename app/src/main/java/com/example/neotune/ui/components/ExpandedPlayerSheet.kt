@@ -1,24 +1,43 @@
 package com.example.neotune.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.media3.common.Player
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import androidx.palette.graphics.Palette
-import coil.ImageLoader
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import androidx.compose.foundation.Image
+import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.size.Precision
+import coil3.toBitmap
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import android.widget.Toast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,16 +50,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import coil.compose.rememberAsyncImagePainter
-import com.example.neotune.AddToPlaylistSheet
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.neotune.SearchViewModel
 import com.example.neotune.SongResult
+import com.example.neotune.data.NerdStats
+import com.example.neotune.data.TelemetryProvenance
+import com.example.neotune.data.innertube.StreamResolver
+import com.example.neotune.data.lyrics.LyricLine
+import com.example.neotune.data.lyrics.LyricsCache
+import com.example.neotune.data.lyrics.LyricsRepository
+import com.example.neotune.data.lyrics.LyricsSource
+import com.example.neotune.data.settings.AppSettings
 import com.example.neotune.formatTime
+import java.util.Locale
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,6 +79,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalDensity
 import com.example.neotune.SongOptionsSheet
 import androidx.compose.ui.platform.LocalView
+import com.example.neotune.data.model.ROW_ART_PX
+import com.example.neotune.data.model.artworkAt
+import com.example.neotune.data.model.scaledArtPx
+import com.example.neotune.playback.PlaybackPosition
+import com.example.neotune.ui.player.rememberPlayerArtwork
+import com.example.neotune.ui.player.rememberPlayerScrub
 import com.example.neotune.ui.components.NeotuneHaptics
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,32 +92,108 @@ import com.example.neotune.ui.components.NeotuneHaptics
 fun ExpandedPlayerSheet(
         song: SongResult,
         isPlaying: Boolean,
-        playbackPosition: Long,
+        position: PlaybackPosition,
         duration: Long,
         onPlayPause: () -> Unit,
         onSeek: (Long) -> Unit,
         onClose: () -> Unit,
+        onPull: (Float) -> Float,
+        onPullEnd: (Float) -> Boolean,
         onNext: () -> Unit,
         onPrevious: () -> Unit,
         isLiked: Boolean,
         onLike: () -> Unit,
-        isLooping: Boolean,
+        repeatMode: Int,
         onToggleLoop: () -> Unit,
-        onAddToPlaylist: (String) -> Unit,
-        onCreatePlaylist: (String) -> Unit,
+        onAddToPlaylist: () -> Unit,
         viewModel: SearchViewModel
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    var showPlaylistDialog by remember { mutableStateOf(false) }
-    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
     var showQueue by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+    var showLyricsProviders by remember { mutableStateOf(false) }
+    var showSongDetails by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
+    var lyricLines by remember(song.videoId) { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var lyricsLoading by remember(song.videoId) { mutableStateOf(false) }
+    var lyricsError by remember(song.videoId) { mutableStateOf<String?>(null) }
+    var lyricsSource by remember(song.videoId) { mutableStateOf<String?>(null) }
+    var selectedLyricsProvider by remember(song.videoId) { mutableStateOf<LyricsSource?>(null) }
+    var lyricsReloadKey by remember(song.videoId) { mutableIntStateOf(0) }
+    val ctxForLyrics = LocalContext.current
+    var lyricsOffsetMs by remember(song.videoId) {
+        mutableLongStateOf(LyricsCache.getOffsetMs(ctxForLyrics, song.videoId))
+    }
+    val autoplayEnabled by AppSettings.autoplay.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = showLyrics) {
+        showLyrics = false
+    }
+
+    LaunchedEffect(song.videoId, lyricsReloadKey, selectedLyricsProvider) {
+        val forcedProvider = selectedLyricsProvider
+        if (lyricLines.isNotEmpty() && lyricsReloadKey == 0 && forcedProvider == null) {
+            return@LaunchedEffect
+        }
+        lyricsLoading = true
+        lyricsError = null
+        if (lyricsReloadKey == 0 && forcedProvider == null) {
+            val cached = LyricsCache.load(ctxForLyrics, song.videoId)
+            if (cached != null) {
+                lyricsSource = cached.first
+                lyricLines = cached.second
+                lyricsLoading = false
+                return@LaunchedEffect
+            }
+        }
+        val result = if (forcedProvider != null) {
+            LyricsRepository.lyrics(
+                videoId = song.videoId,
+                title = song.title,
+                artist = song.artist ?: "",
+                durationMs = duration,
+                album = song.album,
+                sources = setOf(forcedProvider),
+                order = listOf(forcedProvider),
+            )
+        } else {
+            LyricsRepository.lyrics(
+                videoId = song.videoId,
+                title = song.title,
+                artist = song.artist ?: "",
+                durationMs = duration,
+                album = song.album,
+            )
+        }
+        if (result != null && result.lines.isNotEmpty()) {
+            lyricsSource = result.source.label
+            lyricLines = result.lines
+            LyricsCache.save(ctxForLyrics, song.videoId, result.source, result.lines)
+        } else {
+            lyricLines = emptyList()
+            lyricsError = if (forcedProvider != null) {
+                "No lyrics from ${forcedProvider.label}"
+            } else {
+                "No lyrics found for this track"
+            }
+        }
+        lyricsLoading = false
+    }
 
     val context = LocalContext.current
     val view = LocalView.current
+    val density = LocalDensity.current.density
+    val rowArtPx = remember(density) { scaledArtPx(ROW_ART_PX, density) }
     val backgroundStyle = viewModel.nowPlayingBackgroundStyle.value
-    val highResUrl = remember(song.thumbnailUrl) {
-        song.thumbnailUrl?.replace(Regex("=w\\d+-h\\d+-"), "=w1080-h1080-")
+    val playerArtwork = rememberPlayerArtwork(song.thumbnailUrl)
+    val compactArtRequest = remember(context, song.thumbnailUrl, rowArtPx) {
+        song.thumbnailUrl.artworkAt(rowArtPx)?.let { url ->
+            ImageRequest.Builder(context)
+                .data(url)
+                .size(rowArtPx)
+                .precision(Precision.INEXACT)
+                .build()
+        }
     }
 
     var targetColorTop by remember { mutableStateOf(Color(0xFF2C2C2C)) }
@@ -100,54 +211,54 @@ fun ExpandedPlayerSheet(
     )
 
     LaunchedEffect(song.videoId) {
-        val url = highResUrl
+        val url = song.thumbnailUrl.artworkAt(ROW_ART_PX)
         if (url != null) {
             try {
                 val result = withContext(Dispatchers.IO) {
                     val loader = context.imageLoader
                     val request = ImageRequest.Builder(context)
                         .data(url)
+                        .size(ROW_ART_PX)
+                        .precision(Precision.INEXACT)
                         .allowHardware(false)
                         .build()
                     loader.execute(request)
                 }
                 if (result is SuccessResult) {
-                    val bitmap = (result.drawable as? BitmapDrawable)?.bitmap
-                    if (bitmap != null) {
-                        val palette = withContext(Dispatchers.IO) {
-                            Palette.from(bitmap).generate()
-                        }
-                        
-                        // Extract a vibrant or dominant swatch to use for a rich top color
-                        val swatch = palette.vibrantSwatch 
-                            ?: palette.darkVibrantSwatch 
-                            ?: palette.dominantSwatch
-                        
-                        val topColorInt = swatch?.rgb ?: 0xFF2C2C2C.toInt()
-                        val bottomColorInt = palette.getDarkMutedColor(
-                            palette.getDarkVibrantColor(0xFF0F0F0F.toInt())
-                        )
-                        
-                        val rawTop = Color(topColorInt)
-                        val rawBottom = Color(bottomColorInt)
-                        
-                        // Ensure color pop by limiting minimum intensity and scaling nicely (highly accurate and vibrant matching)
-                        val blendedTop = Color(
-                            red = (rawTop.red * 0.8f).coerceIn(0.08f, 0.95f),
-                            green = (rawTop.green * 0.8f).coerceIn(0.08f, 0.95f),
-                            blue = (rawTop.blue * 0.8f).coerceIn(0.08f, 0.95f),
-                            alpha = 1f
-                        )
-                        val blendedBottom = Color(
-                            red = (rawBottom.red * 0.25f).coerceIn(0.02f, 0.18f),
-                            green = (rawBottom.green * 0.25f).coerceIn(0.02f, 0.18f),
-                            blue = (rawBottom.blue * 0.25f).coerceIn(0.02f, 0.18f),
-                            alpha = 1f
-                        )
-                        
-                        targetColorTop = blendedTop
-                        targetColorBottom = blendedBottom
+                    val bitmap = result.image.toBitmap()
+                    val palette = withContext(Dispatchers.IO) {
+                        Palette.from(bitmap).generate()
                     }
+
+                    // Extract a vibrant or dominant swatch to use for a rich top color
+                    val swatch = palette.vibrantSwatch
+                        ?: palette.darkVibrantSwatch
+                        ?: palette.dominantSwatch
+
+                    val topColorInt = swatch?.rgb ?: 0xFF2C2C2C.toInt()
+                    val bottomColorInt = palette.getDarkMutedColor(
+                        palette.getDarkVibrantColor(0xFF0F0F0F.toInt())
+                    )
+
+                    val rawTop = Color(topColorInt)
+                    val rawBottom = Color(bottomColorInt)
+
+                    // Ensure color pop by limiting minimum intensity and scaling nicely (highly accurate and vibrant matching)
+                    val blendedTop = Color(
+                        red = (rawTop.red * 0.52f).coerceIn(0.08f, 0.95f),
+                        green = (rawTop.green * 0.52f).coerceIn(0.08f, 0.95f),
+                        blue = (rawTop.blue * 0.52f).coerceIn(0.08f, 0.95f),
+                        alpha = 1f
+                    )
+                    val blendedBottom = Color(
+                        red = (rawBottom.red * 0.25f).coerceIn(0.02f, 0.18f),
+                        green = (rawBottom.green * 0.25f).coerceIn(0.02f, 0.18f),
+                        blue = (rawBottom.blue * 0.25f).coerceIn(0.02f, 0.18f),
+                        alpha = 1f
+                    )
+
+                    targetColorTop = blendedTop
+                    targetColorBottom = blendedBottom
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -172,186 +283,416 @@ fun ExpandedPlayerSheet(
             .background(MaterialTheme.colorScheme.background)
     }
 
-    val contentColor = Color.White
-    val secondaryContentColor = Color.LightGray
+    val gradient = backgroundStyle == "gradient"
+    val contentColor = if (gradient) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryContentColor = if (gradient) Color.White.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
         modifier = backgroundModifier,
         color = Color.Transparent
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) {
-            Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-            ) {
-            // Centered Premium Drag Handle Pill (clickable to collapse)
-            Box(
-                modifier = Modifier
-                    .width(40.dp)
-                    .height(5.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.3f))
-                    .clickable {
-                        NeotuneHaptics.playTick(view)
-                        onClose()
-                    }
-            )
-            Spacer(Modifier.weight(1f))
-            if (highResUrl != null) {
-                Image(
-                        painter = rememberAsyncImagePainter(highResUrl),
-                        contentDescription = null,
-                        modifier =
-                                Modifier.fillMaxWidth()
-                                        .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(12.dp))
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
+                val viewportHeight = maxHeight
+                val artSize = if (landscape) minOf(maxWidth * 0.36f, maxHeight - 64.dp, 320.dp)
+                    else minOf(maxWidth - 40.dp, maxHeight * 0.39f, 380.dp)
+                val artScale by animateFloatAsState(
+                    targetValue = if (isPlaying) 1f else 0.96f,
+                    animationSpec = tween(durationMillis = 280, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
+                    label = "artPauseScale",
                 )
-            } else {
-                Box(
-                        modifier =
-                                Modifier.fillMaxWidth()
-                                        .aspectRatio(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surface),
-                        contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                            Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(100.dp)
-                    )
+                val scroll = rememberScrollState()
+                val pull by rememberUpdatedState(onPull)
+                val finish by rememberUpdatedState(onPullEnd)
+                val sheetScroll = remember(scroll, showLyrics) {
+                    object : NestedScrollConnection {
+                        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                            if (showLyrics) return Offset.Zero
+                            if (source != NestedScrollSource.UserInput || scroll.canScrollBackward) return Offset.Zero
+                            return Offset(0f, pull(available.y))
+                        }
+                        override suspend fun onPreFling(available: Velocity): Velocity =
+                            if (!showLyrics && finish(available.y)) Velocity(0f, available.y) else Velocity.Zero
+                    }
                 }
-            }
-            Spacer(Modifier.height(32.dp))
-            Text(
-                    song.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-            )
-            Text(
-                    text = song.artist ?: "Unknown Artist",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = secondaryContentColor,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.clickable {
-                        song.artist?.let {
-                            viewModel.searchAndNavigateToArtist(it)
-                            onClose()
+                val cover: @Composable () -> Unit = {
+                    Box(
+                        Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player")
                         }
                     }
-            )
-            Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(artSize.coerceAtLeast(0.dp))
+                            .graphicsLayer {
+                                scaleX = artScale
+                                scaleY = artScale
+                            }
+                            .shadow(if (isPlaying) 14.dp else 6.dp, RoundedCornerShape(20.dp), clip = false)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(contentColor.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Default.MusicNote, null, Modifier.size(64.dp), tint = secondaryContentColor)
+                        if (playerArtwork.url != null) {
+                            AsyncImage(
+                                model = playerArtwork.request,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                onState = playerArtwork::onState,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    }
+                }
 
-            Slider(
-                    value = if (duration > 0) playbackPosition.toFloat() else 0f,
-                    onValueChange = { onSeek(it.toLong()) },
-                    valueRange = 0f..(duration.toFloat().coerceAtLeast(1f)),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(
-                        activeTrackColor = contentColor,
-                        inactiveTrackColor = contentColor.copy(alpha = 0.24f),
-                        thumbColor = contentColor
+                @Composable
+                fun PlayerBottomControls(compact: Boolean) {
+                    PlayerScrubberSection(
+                        songId = song.videoId,
+                        position = position,
+                        duration = duration,
+                        contentColor = contentColor,
+                        secondaryContentColor = secondaryContentColor,
+                        onSeek = onSeek,
                     )
-            )
-            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Text(
-                        formatTime(playbackPosition),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryContentColor
-                )
-                Text(
-                        formatTime(duration),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryContentColor
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-            ) {
-                val likeIcon = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
-                val likeIconTint = if (isLiked) MaterialTheme.colorScheme.primary else secondaryContentColor
-                val playPauseIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
-                val playPauseDescription = if (isPlaying) "Pause" else "Play"
-                val loopIconTint = if (isLooping) MaterialTheme.colorScheme.primary else secondaryContentColor
+                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val likeIcon = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
+                        val likeIconTint = if (isLiked) MaterialTheme.colorScheme.primary else secondaryContentColor
+                        val playPauseIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
+                        val playPauseDescription = if (isPlaying) "Pause" else "Play"
+                        val loopIcon = when (repeatMode) {
+                            Player.REPEAT_MODE_ONE -> Icons.Default.RepeatOne
+                            else -> Icons.Default.Repeat
+                        }
+                        val loopActive = repeatMode != Player.REPEAT_MODE_OFF
+                        val loopIconTint = if (loopActive) MaterialTheme.colorScheme.primary else secondaryContentColor
+                        val loopDescription = when (repeatMode) {
+                            Player.REPEAT_MODE_ONE -> "Repeat one"
+                            Player.REPEAT_MODE_ALL -> "Repeat all"
+                            else -> "Repeat off"
+                        }
 
-                IconButton(onClick = {
-                    NeotuneHaptics.playTick(view)
-                    onLike()
-                }) {
-                    Icon(imageVector = likeIcon, contentDescription = "Like", tint = likeIconTint)
+                        IconButton(onClick = {
+                            NeotuneHaptics.playTick(view)
+                            onLike()
+                        }) {
+                            Icon(imageVector = likeIcon, contentDescription = "Like", tint = likeIconTint)
+                        }
+                        IconButton(onClick = {
+                            NeotuneHaptics.playClick(view)
+                            onPrevious()
+                        }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Default.SkipPrevious,
+                                contentDescription = "Previous",
+                                modifier = Modifier.size(34.dp),
+                                tint = contentColor
+                            )
+                        }
+                        IconButton(
+                            onClick = onPlayPause,
+                            modifier = Modifier
+                                .size(if (compact) 56.dp else 64.dp)
+                                .background(Color.White, CircleShape)
+                        ) {
+                            if (viewModel.isBuffering.value) {
+                                CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xFF1C1B1F), strokeWidth = 2.dp)
+                            } else Icon(
+                                imageVector = playPauseIcon,
+                                contentDescription = playPauseDescription,
+                                tint = Color(0xFF1C1B1F),
+                                modifier = Modifier.size(if (compact) 36.dp else 42.dp)
+                            )
+                        }
+                        IconButton(onClick = {
+                            NeotuneHaptics.playClick(view)
+                            onNext()
+                        }, modifier = Modifier.size(48.dp)) {
+                            Icon(
+                                Icons.Default.SkipNext,
+                                contentDescription = "Next",
+                                modifier = Modifier.size(34.dp),
+                                tint = contentColor
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (loopActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else Color.Transparent
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconButton(onClick = {
+                                NeotuneHaptics.playTick(view)
+                                onToggleLoop()
+                            }) {
+                                Icon(
+                                    imageVector = loopIcon,
+                                    contentDescription = loopDescription,
+                                    tint = loopIconTint
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = {
+                            NeotuneHaptics.playTick(view)
+                            showMenu = true
+                        }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More")
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (showLyrics) Color.White.copy(alpha = 0.16f) else Color.Transparent),
+                        ) {
+                            IconButton(onClick = {
+                                NeotuneHaptics.playTick(view)
+                                showLyrics = !showLyrics
+                            }) {
+                                Icon(
+                                    Icons.Default.Lyrics,
+                                    contentDescription = if (showLyrics) "Close lyrics" else "Lyrics",
+                                    tint = if (showLyrics) Color.White else secondaryContentColor,
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (autoplayEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else Color.Transparent
+                                ),
+                        ) {
+                            IconButton(onClick = {
+                                NeotuneHaptics.playTick(view)
+                                viewModel.toggleAutoplay()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.AllInclusive,
+                                    contentDescription = if (autoplayEnabled) "AutoPlay on" else "AutoPlay off",
+                                    tint = if (autoplayEnabled) MaterialTheme.colorScheme.primary else secondaryContentColor,
+                                )
+                            }
+                        }
+                        IconButton(onClick = {
+                            NeotuneHaptics.playTick(view)
+                            showQueue = true
+                        }) {
+                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Show Queue")
+                        }
+                    }
                 }
-                IconButton(onClick = {
-                    NeotuneHaptics.playClick(view)
-                    onPrevious()
-                }, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                            Icons.Default.SkipPrevious,
-                            contentDescription = "Previous",
-                            modifier = Modifier.size(36.dp),
-                            tint = contentColor
-                    )
-                }
-                IconButton(
-                        onClick = {
-                            onPlayPause()
-                        },
-                        modifier =
-                                Modifier.size(64.dp)
-                                        .background(Color.White, CircleShape)
-                ) {
-                    Icon(
-                            imageVector = playPauseIcon,
-                            contentDescription = playPauseDescription,
-                            tint = Color(0xFF1C1B1F),
-                            modifier = Modifier.size(42.dp)
-                    )
-                }
-                IconButton(onClick = {
-                    NeotuneHaptics.playClick(view)
-                    onNext()
-                }, modifier = Modifier.size(48.dp)) {
-                    Icon(
-                            Icons.Default.SkipNext,
-                            contentDescription = "Next",
-                            modifier = Modifier.size(36.dp),
-                            tint = contentColor
-                    )
-                }
-                IconButton(onClick = {
-                    NeotuneHaptics.playTick(view)
-                    onToggleLoop()
-                }) {
-                    Icon(
-                            imageVector = Icons.Default.Repeat,
-                            contentDescription = "Loop",
-                            tint = loopIconTint
-                    )
+
+                AnimatedContent(
+                    targetState = showLyrics,
+                    transitionSpec = {
+                        fadeIn(tween(240, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))) togetherWith
+                            fadeOut(tween(180))
+                    },
+                    label = "playerLyricsSwitch",
+                ) { lyricsUp ->
+                    if (lyricsUp) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = 8.dp),
+                        ) {
+                            // BitChord compact header when Lyrics are up: thumbnail taps back to player
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .draggable(
+                                        orientation = Orientation.Vertical,
+                                        state = rememberDraggableState { pull(it) },
+                                        onDragStopped = { finish(it) },
+                                    )
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(contentColor.copy(alpha = 0.14f))
+                                        .clickable {
+                                            NeotuneHaptics.playTick(view)
+                                            showLyrics = false
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Default.MusicNote, null, tint = secondaryContentColor)
+                                    if (compactArtRequest != null) {
+                                        AsyncImage(
+                                            model = compactArtRequest,
+                                            contentDescription = "Show artwork",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            NeotuneHaptics.playTick(view)
+                                            showLyrics = false
+                                        },
+                                ) {
+                                    Text(
+                                        text = song.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = song.artist ?: "Unknown Artist",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    onLike()
+                                }) {
+                                    Icon(
+                                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                        contentDescription = "Like",
+                                        tint = if (isLiked) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    showMenu = true
+                                }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More",
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
+
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                SyncedLyricsPanel(
+                                    lines = lyricLines,
+                                    isLoading = lyricsLoading,
+                                    error = lyricsError,
+                                    sourceLabel = lyricsSource,
+                                    position = position,
+                                    isPlaying = isPlaying,
+                                    offsetMs = lyricsOffsetMs,
+                                    onOffsetChange = { newOffset ->
+                                        lyricsOffsetMs = newOffset
+                                        LyricsCache.setOffsetMs(ctxForLyrics, song.videoId, newOffset)
+                                    },
+                                    onSeekToLine = { targetMs -> onSeek(targetMs) },
+                                    onRetry = {
+                                        lyricLines = emptyList()
+                                        lyricsReloadKey++
+                                    },
+                                    onChangeProvider = { showLyricsProviders = true },
+                                )
+                            }
+
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                                PlayerBottomControls(compact = true)
+                            }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            if (landscape) {
+                                Column(
+                                    Modifier.weight(0.8f).draggable(
+                                        state = rememberDraggableState { pull(it) },
+                                        orientation = Orientation.Vertical,
+                                        onDragStopped = { finish(it) }
+                                    ),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) { cover() }
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .nestedScroll(sheetScroll)
+                                    .verticalScroll(scroll)
+                                    .heightIn(min = viewportHeight)
+                                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                if (!landscape) cover()
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    song.title,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = song.artist ?: "Unknown Artist",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = secondaryContentColor,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.clickable {
+                                        viewModel.openArtistForSong(song)
+                                        onClose()
+                                    }
+                                )
+                                if (viewModel.playbackFailed.value) {
+                                    Text(
+                                        "This track could not be played. Tap play to retry.",
+                                        color = contentColor,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                CurrentLyricStrip(
+                                    lines = lyricLines,
+                                    position = position,
+                                    isPlaying = isPlaying,
+                                    offsetMs = lyricsOffsetMs,
+                                    isLoading = lyricsLoading,
+                                    lyricsUnavailable = lyricsError != null && lyricLines.isEmpty(),
+                                    onClick = {
+                                        NeotuneHaptics.playTick(view)
+                                        showLyrics = true
+                                    },
+                                )
+                                PlayerBottomControls(compact = false)
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.weight(0.5f))
-            Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = {
-                    NeotuneHaptics.playTick(view)
-                    showMenu = true
-                }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "More")
-                }
-                IconButton(onClick = {
-                    NeotuneHaptics.playTick(view)
-                    showQueue = true
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Show Queue")
-                }
-            }
-        }
         }
     }
 
@@ -368,12 +709,28 @@ fun ExpandedPlayerSheet(
                 var dragOffset by remember { mutableStateOf(0f) }
                 val density = LocalDensity.current
 
-                Text(
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
                         text = "Queue & History",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                )
+                    )
+                    FilterChip(
+                        selected = autoplayEnabled,
+                        onClick = {
+                            NeotuneHaptics.playTick(view)
+                            viewModel.toggleAutoplay()
+                        },
+                        label = { Text("AutoPlay") },
+                        leadingIcon = {
+                            Icon(Icons.Default.AllInclusive, null, modifier = Modifier.size(16.dp))
+                        },
+                    )
+                }
 
                 if (queue.isEmpty() && history.isEmpty()) {
                     Text(
@@ -423,10 +780,7 @@ fun ExpandedPlayerSheet(
                                         isDragged = draggedIndex == index,
                                         dragOffset = dragOffset,
                                         onSongClick = {
-                                            // Jump to this song in the queue
-                                            viewModel.playSong(queuedSong)
-                                            // Remove this song and all previous songs from the queue
-                                            viewModel.queue.value = queue.drop(index + 1)
+                                            viewModel.jumpToUpcomingIndex(index)
                                             showQueue = false
                                         },
                                         viewModel = viewModel,
@@ -474,16 +828,16 @@ fun ExpandedPlayerSheet(
             containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
             ) {
                 // Song Header
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (song.thumbnailUrl != null) {
-                        Image(
-                            painter = rememberAsyncImagePainter(song.thumbnailUrl),
+                    if (compactArtRequest != null) {
+                        AsyncImage(
+                            model = compactArtRequest,
                             contentDescription = null,
                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop
@@ -525,7 +879,7 @@ fun ExpandedPlayerSheet(
                     subtitle = "Add this song to your playlists",
                     onClick = {
                         showMenu = false
-                        showPlaylistDialog = true
+                        onAddToPlaylist()
                     }
                 )
 
@@ -561,54 +915,189 @@ fun ExpandedPlayerSheet(
                         }
                     )
                 }
+
+                OptionItem(
+                    icon = Icons.Filled.Album,
+                    title = "Open album",
+                    subtitle = song.album ?: "View album details",
+                    onClick = {
+                        showMenu = false
+                        onClose()
+                        viewModel.openAlbumForSong(song)
+                    }
+                )
+
+                OptionItem(
+                    icon = Icons.Filled.Person,
+                    title = "Open artist",
+                    subtitle = song.artist ?: "View artist page",
+                    onClick = {
+                        showMenu = false
+                        onClose()
+                        viewModel.openArtistForSong(song)
+                    }
+                )
+
+                OptionItem(
+                    icon = Icons.Filled.Info,
+                    title = "Song details",
+                    subtitle = "Audio quality, codec, source & track info",
+                    onClick = {
+                        showMenu = false
+                        showSongDetails = true
+                    }
+                )
+
+                OptionItem(
+                    icon = Icons.Filled.Lyrics,
+                    title = "Lyrics source",
+                    subtitle = lyricsSource ?: "Choose lyrics provider",
+                    onClick = {
+                        showMenu = false
+                        showLyricsProviders = true
+                    }
+                )
+
+                OptionItem(
+                    icon = Icons.Filled.Bedtime,
+                    title = "Sleep timer",
+                    subtitle = "Stop playback after a set duration or track end",
+                    onClick = {
+                        showMenu = false
+                        showSleepTimer = true
+                    }
+                )
             }
         }
     }
 
-    // Add to Playlist bottom sheet
-    if (showPlaylistDialog) {
-        AddToPlaylistSheet(
-                playlists = viewModel.playlists.value,
-                onPlaylistSelected = { playlistName ->
-                    onAddToPlaylist(playlistName)
-                    showPlaylistDialog = false
-                },
-                onCreatePlaylist = {
-                    showCreatePlaylistDialog = true
-                },
-                onDismiss = { showPlaylistDialog = false }
+    if (showSongDetails) {
+        SongDetailsBottomSheet(
+            song = song,
+            durationMs = duration,
+            viewModel = viewModel,
+            onViewArtist = {
+                showSongDetails = false
+                onClose()
+                viewModel.openArtistForSong(song)
+            },
+            onViewAlbum = {
+                showSongDetails = false
+                onClose()
+                viewModel.openAlbumForSong(song)
+            },
+            onDismiss = { showSongDetails = false },
         )
     }
 
-    // Create Playlist dialog (opened from the sheet)
-    if (showCreatePlaylistDialog) {
-        AlertDialog(
-                onDismissRequest = { showCreatePlaylistDialog = false },
-                title = { Text("Create New Playlist") },
-                text = {
-                    OutlinedTextField(
-                            value = newPlaylistName,
-                            onValueChange = { newPlaylistName = it },
-                            label = { Text("Playlist Name") },
-                            singleLine = true
-                    )
-                },
-                confirmButton = {
-                    TextButton(
-                            onClick = {
-                                if (newPlaylistName.isNotBlank()) {
-                                    onCreatePlaylist(newPlaylistName)
-                                    showCreatePlaylistDialog = false
-                                    newPlaylistName = ""
+    if (showLyricsProviders) {
+        ModalBottomSheet(
+            onDismissRequest = { showLyricsProviders = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "Lyrics Source",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+                ListItem(
+                    headlineContent = { Text("Automatic (Best available)", fontWeight = FontWeight.SemiBold) },
+                    supportingContent = { Text("Prefer synced & syllable-timed providers in priority order") },
+                    trailingContent = {
+                        if (selectedLyricsProvider == null) {
+                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    modifier = Modifier.clickable {
+                        selectedLyricsProvider = null
+                        lyricLines = emptyList()
+                        lyricsReloadKey++
+                        showLyricsProviders = false
+                    },
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+                LyricsSource.offered.forEach { source ->
+                    val isSelected = selectedLyricsProvider == source ||
+                        (selectedLyricsProvider == null && lyricsSource == source.label)
+                    ListItem(
+                        headlineContent = { Text(source.label, fontWeight = FontWeight.Medium) },
+                        supportingContent = { Text(source.detail, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (source.wordSynced) {
+                                    AssistChip(
+                                        onClick = {},
+                                        enabled = false,
+                                        label = { Text("Word", style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                    ) { Text("Create") }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showCreatePlaylistDialog = false }) { Text("Cancel") }
+                        },
+                        modifier = Modifier.clickable {
+                            selectedLyricsProvider = source
+                            lyricLines = emptyList()
+                            lyricsReloadKey++
+                            showLyricsProviders = false
+                        },
+                    )
                 }
+            }
+        }
+    }
+
+    if (showSleepTimer) {
+        AlertDialog(
+            onDismissRequest = { showSleepTimer = false },
+            title = { Text("Sleep Timer") },
+            text = {
+                Column {
+                    listOf(15, 30, 45, 60).forEach { mins ->
+                        TextButton(
+                            onClick = {
+                                viewModel.setSleepTimer(mins, endOfTrack = false)
+                                showSleepTimer = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("$mins minutes", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.setSleepTimer(0, endOfTrack = true)
+                            showSleepTimer = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("End of current track", modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = {
+                            viewModel.cancelSleepTimer()
+                            showSleepTimer = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Turn off timer", color = MaterialTheme.colorScheme.error, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSleepTimer = false }) { Text("Close") }
+            }
         )
     }
+
 }
 
 @Composable
@@ -698,10 +1187,22 @@ fun QueueSongRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth()
         ) {
+            val rowContext = LocalContext.current
+            val rowDensity = LocalDensity.current.density
+            val rowArtPx = remember(rowDensity) { scaledArtPx(ROW_ART_PX, rowDensity) }
+            val queueArtRequest = remember(rowContext, song.thumbnailUrl, rowArtPx) {
+                song.thumbnailUrl.artworkAt(rowArtPx)?.let { url ->
+                    ImageRequest.Builder(rowContext)
+                        .data(url)
+                        .size(rowArtPx)
+                        .precision(Precision.INEXACT)
+                        .build()
+                }
+            }
             // Thumbnail
-            if (song.thumbnailUrl != null) {
-                Image(
-                    painter = rememberAsyncImagePainter(model = song.thumbnailUrl),
+            if (queueArtRequest != null) {
+                AsyncImage(
+                    model = queueArtRequest,
                     contentDescription = song.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -814,15 +1315,392 @@ fun QueueSongRow(
                 isDownloaded = isDownloaded,
                 isDownloading = isDownloading,
                 onDownloadToggle = {
-                    if (isDownloading) {
-                        viewModel.cancelDownload(song.videoId)
-                    } else if (isDownloaded) {
-                        viewModel.removeDownload(song.videoId)
-                    } else {
-                        viewModel.downloadSong(song)
-                    }
+                    viewModel.toggleDownload(song)
                     showOptionsSheet = false
                 }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SongDetailsBottomSheet(
+    song: SongResult,
+    durationMs: Long,
+    viewModel: SearchViewModel,
+    onViewArtist: () -> Unit,
+    onViewAlbum: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val stats by NerdStats.current.collectAsStateWithLifecycle()
+    val qualitySetting by AppSettings.audioQuality.collectAsStateWithLifecycle()
+    val loudnessNorm by AppSettings.loudnessNormalization.collectAsStateWithLifecycle()
+    val downloadedTrack = viewModel.downloadedSongs.value[song.videoId]
+
+    val activeStats = stats?.takeIf { it.mediaId == null || it.mediaId == song.videoId }
+    val resolvedBitrate = activeStats?.bitrateKbps ?: NerdStats.resolvedBitrate(song.videoId)
+    val resolvedMime = activeStats?.mimeType ?: NerdStats.resolvedMime(song.videoId)
+    val loudnessDb = remember(song.videoId) { StreamResolver.loudnessDbFor(song.videoId) }
+
+    val qualityBadge = when {
+        activeStats?.isHiRes == true -> "Hi-Res Lossless"
+        activeStats?.isLossless == true -> "Lossless"
+        activeStats?.isDolbyAtmos == true -> "Dolby Atmos"
+        (resolvedBitrate ?: 0) >= 192 -> "High Quality"
+        resolvedBitrate != null -> "Standard Quality"
+        else -> qualitySetting.label
+    }
+
+    val codecDisplay = remember(resolvedMime) {
+        when {
+            resolvedMime == null -> "Pending decoder"
+            resolvedMime.contains("opus", ignoreCase = true) -> "Opus ($resolvedMime)"
+            resolvedMime.contains("mp4a", ignoreCase = true) || resolvedMime.contains("aac", ignoreCase = true) -> "AAC ($resolvedMime)"
+            resolvedMime.contains("mp4", ignoreCase = true) -> "AAC / MP4 Audio ($resolvedMime)"
+            resolvedMime.contains("webm", ignoreCase = true) -> "Opus / WebM ($resolvedMime)"
+            resolvedMime.contains("flac", ignoreCase = true) -> "FLAC ($resolvedMime)"
+            else -> resolvedMime
+        }
+    }
+
+    val durationText = song.duration ?: if (durationMs > 0L) formatTime(durationMs) else "Unknown"
+    val bitrateText = resolvedBitrate?.let {
+        val tag = when (activeStats?.bitrateProvenance) {
+            TelemetryProvenance.AUTHORITATIVE -> "measured"
+            TelemetryProvenance.DERIVED -> "stream"
+            else -> "resolved"
+        }
+        "$it kbps ($tag)"
+    } ?: "Measuring..."
+    val sampleRateText = activeStats?.sampleRateHz?.let {
+        String.format(Locale.US, "%.1f kHz (%d Hz)", it / 1000.0, it)
+    } ?: "Unknown"
+    val channelsText = activeStats?.channels?.let {
+        when (it) {
+            1 -> "Mono (1 channel)"
+            2 -> "Stereo (2 channels)"
+            else -> "$it channels"
+        }
+    } ?: "Unknown"
+    val sourceText = activeStats?.sourceName
+        ?: if (downloadedTrack != null) "Offline Download" else "YouTube Music"
+    val storageText = downloadedTrack?.let {
+        val mb = it.fileSize / (1024.0 * 1024.0)
+        String.format(Locale.US, "Downloaded offline (%.2f MB)", mb)
+    } ?: "Streaming / Auto-cached"
+    val loudnessText = buildString {
+        if (loudnessDb != null) {
+            append(String.format(Locale.US, "%.2f dB", loudnessDb))
+        } else {
+            append("Not reported")
+        }
+        append(if (loudnessNorm) " • Normalization On" else " • Normalization Off")
+    }
+
+    val summaryCopyText = remember(
+        song,
+        qualityBadge,
+        sourceText,
+        codecDisplay,
+        bitrateText,
+        sampleRateText,
+        channelsText,
+        durationText,
+        storageText,
+        loudnessText,
+    ) {
+        buildString {
+            appendLine("${song.title} — ${song.artist ?: "Unknown Artist"}")
+            song.album?.takeIf { it.isNotBlank() }?.let { appendLine("Album: $it") }
+            appendLine("Duration: $durationText")
+            appendLine("Video ID: ${song.videoId}")
+            appendLine("Source: $sourceText ($storageText)")
+            appendLine("Quality: $qualityBadge (Setting: ${qualitySetting.label})")
+            appendLine("Codec: $codecDisplay")
+            appendLine("Bitrate: $bitrateText")
+            appendLine("Sample Rate: $sampleRateText")
+            appendLine("Channels: $channelsText")
+            activeStats?.bitDepth?.let { appendLine("Bit Depth: ${it}-bit") }
+            activeStats?.container?.let { appendLine("Container: $it") }
+            appendLine("Loudness: $loudnessText")
+        }.trim()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Header with artwork + song identity
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val detailsContext = LocalContext.current
+                    val detailsDensity = LocalDensity.current.density
+                    val detailsArtPx = remember(detailsDensity) { scaledArtPx(ROW_ART_PX, detailsDensity) }
+                    val detailsArtRequest = remember(detailsContext, song.thumbnailUrl, detailsArtPx) {
+                        song.thumbnailUrl.artworkAt(detailsArtPx)?.let { url ->
+                            ImageRequest.Builder(detailsContext)
+                                .data(url)
+                                .size(detailsArtPx)
+                                .precision(Precision.INEXACT)
+                                .build()
+                        }
+                    }
+                    Icon(Icons.Filled.MusicNote, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (detailsArtRequest != null) {
+                        AsyncImage(
+                            model = detailsArtRequest,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = song.artist ?: "Unknown Artist",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(enabled = !song.artist.isNullOrBlank()) { onViewArtist() },
+                    )
+                    song.album?.takeIf { it.isNotBlank() }?.let { albumName ->
+                        Text(
+                            text = albumName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { onViewAlbum() },
+                        )
+                    }
+                }
+            }
+
+            // Highlight Audio Badge Card
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = qualityBadge,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        val concise = listOfNotNull(
+                            resolvedMime?.substringAfter('/')?.uppercase(Locale.US),
+                            resolvedBitrate?.let { "${it}kbps" },
+                            activeStats?.sampleRateHz?.let { String.format(Locale.US, "%.1fkHz", it / 1000.0) },
+                            activeStats?.channels?.let { "${it}ch" },
+                        ).joinToString(" • ").ifEmpty { "Waiting for stream stats" }
+                        Text(
+                            text = concise,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = "Audio Quality & Stream",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    DetailSpecRow("Source", sourceText)
+                    DetailSpecRow("Codec", codecDisplay)
+                    activeStats?.container?.takeIf { it != resolvedMime }?.let {
+                        DetailSpecRow("Container", it)
+                    }
+                    DetailSpecRow("Bitrate", bitrateText)
+                    DetailSpecRow("Sample Rate", sampleRateText)
+                    DetailSpecRow("Channels", channelsText)
+                    activeStats?.bitDepth?.let { DetailSpecRow("Bit Depth", "$it-bit") }
+                    DetailSpecRow("Quality Preset", qualitySetting.label)
+                    DetailSpecRow("Loudness", loudnessText)
+                    DetailSpecRow("Storage", storageText)
+                }
+            }
+
+            Text(
+                text = "Track Info",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    DetailSpecRow("Title", song.title)
+                    DetailSpecRow("Artist", song.artist ?: "Unknown Artist")
+                    DetailSpecRow("Album", song.album?.takeIf { it.isNotBlank() } ?: "Single / Not specified")
+                    DetailSpecRow("Duration", durationText)
+                    DetailSpecRow(
+                        label = "Video ID",
+                        value = song.videoId,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(song.videoId))
+                            Toast.makeText(context, "Copied Video ID", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString("https://music.youtube.com/watch?v=${song.videoId}"))
+                        Toast.makeText(context, "Copied track link", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.Link, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy Link")
+                }
+                FilledTonalButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(summaryCopyText))
+                        Toast.makeText(context, "Copied song details", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy Details")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailSpecRow(
+    label: String,
+    value: String,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 16.dp),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+    }
+}
+
+@Composable
+private fun PlayerScrubberSection(
+    songId: String,
+    position: PlaybackPosition,
+    duration: Long,
+    contentColor: Color,
+    secondaryContentColor: Color,
+    onSeek: (Long) -> Unit,
+) {
+    val scrub = rememberPlayerScrub(songId, position, duration)
+    val fraction = scrub.shown(position.positionMs, duration)
+    val shownMs = if (duration > 0L) (fraction * duration).toLong() else 0L
+    Slider(
+        value = fraction,
+        enabled = duration > 0L,
+        onValueChange = scrub::drag,
+        onValueChangeFinished = {
+            scrub.release { targetFraction ->
+                if (duration > 0L) onSeek((targetFraction * duration).toLong())
+            }
+        },
+        valueRange = 0f..1f,
+        modifier = Modifier.fillMaxWidth(),
+        colors = SliderDefaults.colors(
+            activeTrackColor = contentColor,
+            inactiveTrackColor = contentColor.copy(alpha = 0.24f),
+            thumbColor = contentColor,
+        ),
+    )
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        Text(
+            formatTime(shownMs),
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryContentColor,
+        )
+        Text(
+            formatTime(duration),
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryContentColor,
         )
     }
 }

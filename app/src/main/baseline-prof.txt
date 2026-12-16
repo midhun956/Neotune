@@ -1,0 +1,6 @@
+# Baseline profile for NeoTune's own code and extraction engine hot paths
+# (adapted from BitChord v1.10.1 app/src/main/baseline-prof.txt, GPL-3.0-or-later).
+HSPLcom/example/neotune/**->**(**)**
+HSPLcom/my/kizzy/**->**(**)**
+HSPLcom/metrolist/**->**(**)**
+Lcom/example/neotune/**;
