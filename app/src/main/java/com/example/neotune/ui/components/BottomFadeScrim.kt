@@ -5,7 +5,6 @@ package com.example.neotune.ui.components
 
 import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.asPaddingValues
@@ -41,9 +40,11 @@ fun BottomFadeScrim(
 ) {
     val inset = floatingBarInsets.asPaddingValues().calculateBottomPadding()
     val maxHeight = inset + FADE_HEIGHT_WITH_MINI_PLAYER
+    val animationSpeed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
     val expandedProgress = animateFloatAsState(
         targetValue = if (withMiniPlayer) 1f else 0f,
-        animationSpec = tween(220),
+        animationSpec = scaledTween(220, animationSpeed, reduceMotion),
         label = "bottomScrimOffset",
     )
 

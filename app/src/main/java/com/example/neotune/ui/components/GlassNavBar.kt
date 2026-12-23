@@ -3,6 +3,7 @@
  */
 package com.example.neotune.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -79,6 +80,7 @@ fun GlassNavBar(
     onPullEnd: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onActiveTabTap: () -> Unit = {},
+    onPillAnimatingChanged: (Boolean) -> Unit = {},
 ) {
     val pillShape = remember { RoundedCornerShape(percent = 50) }
     val contentColor = glassContentColor()
@@ -87,6 +89,8 @@ fun GlassNavBar(
     val haptics = rememberHaptics()
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
     val standaloneIndex = tabs.lastIndex
+    val animationSpeed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
 
     val useLiveGlass = LocalLiveBackdropActive.current
     val surfaceFallback = MaterialTheme.colorScheme.surface
@@ -109,6 +113,7 @@ fun GlassNavBar(
             .padding(bottom = NAV_BAR_LIFT)
             .fillMaxWidth(),
         tabBarContentModifier = glassSurface,
+        onPillAnimatingChanged = onPillAnimatingChanged,
         inlineAccessory = song?.let { current ->
             { accessoryModifier, _ ->
                 GlassNowPlaying(
@@ -162,14 +167,14 @@ fun GlassNavBar(
                 bottom = INLINE_LIFT,
             ),
         ),
-        contentKey = remember(selectedIndex, tabs, contentColor) {
-            listOf(selectedIndex, tabs, contentColor)
+        contentKey = remember(selectedIndex, tabs, contentColor, animationSpeed, reduceMotion) {
+            listOf(selectedIndex, tabs, contentColor, animationSpeed, reduceMotion)
         },
         mergeStandaloneWhenExpanded = true,
     ) {
         tabs.forEachIndexed { index, tab ->
             val isSelected = index == selectedIndex
-            val tint = if (isSelected) selectedColor else unselectedColor
+            val targetTint = if (isSelected) selectedColor else unselectedColor
             val onClick = {
                 if (isSelected) {
                     onActiveTabTap()
@@ -179,27 +184,51 @@ fun GlassNavBar(
                 currentOnTabSelected(index)
             }
             val icon = @Composable {
+                val animatedTint by animateColorAsState(
+                    targetValue = targetTint,
+                    animationSpec = scaledTween(200, animationSpeed, reduceMotion),
+                    label = "tabIconTint",
+                )
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
-                    tint = tint,
+                    tint = animatedTint,
                     modifier = Modifier.size(TAB_ICON_SIZE),
                 )
             }
             val title = @Composable {
+                val animatedTint by animateColorAsState(
+                    targetValue = targetTint,
+                    animationSpec = scaledTween(200, animationSpeed, reduceMotion),
+                    label = "tabLabelTint",
+                )
                 Text(
                     text = tab.label,
                     style = tabLabelStyle(),
-                    color = tint,
+                    color = animatedTint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = TAB_ICON_LABEL_GAP),
                 )
             }
+            // Disable Material ripple indication on glass tabs so no extra grey pill appears
+            // underneath (or inside the refracted layer of) the shifting Liquid Glass pill.
             if (index == standaloneIndex) {
-                standaloneTab(key = index, icon = icon, onClick = onClick, title = title)
+                standaloneTab(
+                    key = index,
+                    icon = icon,
+                    onClick = onClick,
+                    indication = null,
+                    title = title,
+                )
             } else {
-                tab(key = index, icon = icon, title = title, onClick = onClick)
+                tab(
+                    key = index,
+                    icon = icon,
+                    title = title,
+                    onClick = onClick,
+                    indication = null,
+                )
             }
         }
     }
@@ -222,9 +251,16 @@ private fun GlassNowPlaying(
     val haptics = rememberHaptics()
     val pressSource = remember { MutableInteractionSource() }
     val isPressed by pressSource.collectIsPressedAsState()
+    val animationSpeed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 1.04f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isPressed && !reduceMotion) 1.035f else 1f,
+        animationSpec = scaledSpring(
+            dampingRatio = 0.68f,
+            baseStiffness = Spring.StiffnessMediumLow,
+            speed = animationSpeed,
+            reduceMotion = reduceMotion,
+        ),
         label = "accessoryPressScale",
     )
 

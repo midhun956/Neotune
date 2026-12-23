@@ -253,6 +253,9 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         }
     }
 
+    val animationSpeed by AppSettings.animationSpeed.collectAsStateWithLifecycle()
+    val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+
     LaunchedEffect(showSheet, parentHeightPx, settleRequest) {
         if (parentHeightPx <= 0f) return@LaunchedEffect
         if (!showSheet && !isSheetActive) {
@@ -265,11 +268,20 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         isSheetActive = true
         val velocity = releaseVelocity
         releaseVelocity = 0f
-        sheetOffset.animateTo(
-            targetValue = if (showSheet) 0f else parentHeightPx,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 210f),
-            initialVelocity = velocity
-        )
+        if (reduceAnimation) {
+            sheetOffset.snapTo(if (showSheet) 0f else parentHeightPx)
+        } else {
+            sheetOffset.animateTo(
+                targetValue = if (showSheet) 0f else parentHeightPx,
+                animationSpec = com.example.neotune.ui.components.scaledSpring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    baseStiffness = 210f,
+                    speed = animationSpeed,
+                    reduceMotion = false,
+                ),
+                initialVelocity = velocity,
+            )
+        }
         if (!showSheet && heldOffset.isNaN()) isSheetActive = false
     }
 
@@ -385,7 +397,8 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
 
     val glassVisible = useLiquidGlass && showTabs
     val isHomeFeed = selectedTab == 0 && !showAlbumDetail && !showArtistDetail
-    val liveBackdropActive = glassVisible && !reduceBlur && !playerCoversScreen && !isHomeFeed
+    var pillAnimating by remember { mutableStateOf(false) }
+    val liveBackdropActive = glassVisible && !reduceBlur && !playerCoversScreen && (!isHomeFeed || pillAnimating)
     val clearance = remember(glassVisible, hasSelectedSong) {
         derivedStateOf {
             if (!glassVisible) 0.dp
@@ -399,6 +412,8 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         LocalLiquidGlassEnabled provides useLiquidGlass,
         LocalLiveBackdropActive provides liveBackdropActive,
         LocalDockClearance provides clearance,
+        com.example.neotune.ui.components.LocalAnimationSpeed provides animationSpeed,
+        com.example.neotune.ui.components.LocalReduceMotion provides reduceAnimation,
     ) {
     Box(
             modifier =
@@ -411,10 +426,10 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
         ) {
         Column(modifier = Modifier.fillMaxSize().background(surfaceColor)) {
-            val contentInsetsModifier = if (showTabs) {
-                Modifier.statusBarsPadding()
-            } else {
-                Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
+            val contentInsetsModifier = when {
+                !showTabs -> Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
+                isHomeFeed -> Modifier
+                else -> Modifier.statusBarsPadding()
             }
             Box(
                 modifier = Modifier
@@ -449,7 +464,8 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                     if (tabSwap) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+                        val ms = com.example.neotune.ui.components.scaledDurationMs(200, animationSpeed, reduceAnimation)
+                        fadeIn(tween(ms)) togetherWith fadeOut(tween(ms))
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -536,7 +552,6 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                                 }
                                 val onHomeRefresh = remember(viewModel) { { viewModel.refreshHome() } }
                                 val onHomeRetry = remember(viewModel) { { viewModel.retryHome() } }
-                                val onHomeCountrySelected = remember(viewModel) { { code: String -> viewModel.setChartCountry(code) } }
                                 val onHomeSearchClick = remember(selectTab) { { selectTab(2) } }
                                 val onHomeSettingsClick = remember { { showSettings = true } }
                                 HomeScreen(
@@ -548,7 +563,6 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                                     onChartClick = onHomeChartClick,
                                     onRefresh = onHomeRefresh,
                                     onRetry = onHomeRetry,
-                                    onCountrySelected = onHomeCountrySelected,
                                     onSearchClick = onHomeSearchClick,
                                     onSettingsClick = onHomeSettingsClick,
                                     artworkMotion = !showSheet,
@@ -750,14 +764,28 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
             onExpand = remember { { showSheet = true } },
             onPull = ::dragPlayer,
             onPullEnd = ::releasePlayer,
+            onPillAnimatingChanged = remember { { animating -> pillAnimating = animating } },
         )
     }
 
     // Settings Screen Overlay (placed in outer Box so its Scaffold handles insets cleanly)
+    val settingsDuration = com.example.neotune.ui.components.scaledDurationMs(260, animationSpeed, reduceAnimation)
     AnimatedVisibility(
             visible = showSettings,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(settingsDuration)) + androidx.compose.animation.slideInHorizontally(
+                animationSpec = com.example.neotune.ui.components.scaledSpring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    baseStiffness = 380f,
+                    speed = animationSpeed,
+                    reduceMotion = reduceAnimation,
+                ),
+                initialOffsetX = { it / 6 },
+            ),
+            exit = fadeOut(tween((settingsDuration * 0.8f).toInt().coerceAtLeast(1))) +
+                androidx.compose.animation.slideOutHorizontally(
+                    animationSpec = tween(settingsDuration),
+                    targetOffsetX = { it / 6 },
+                ),
             modifier = Modifier.fillMaxSize()
     ) {
         SettingsScreen(
@@ -853,6 +881,7 @@ private fun GlassNavBarHost(
     onExpand: () -> Unit,
     onPull: (Float) -> Unit,
     onPullEnd: (Float) -> Unit,
+    onPillAnimatingChanged: (Boolean) -> Unit = {},
 ) {
     val currentTrack = viewModel.selectedSong.value
     val dockSong = remember(currentTrack) { currentTrack?.toSong() }
@@ -877,6 +906,7 @@ private fun GlassNavBarHost(
         onExpand = onExpand,
         onPull = handlePull,
         onPullEnd = handlePullEnd,
+        onPillAnimatingChanged = onPillAnimatingChanged,
     )
 }
 

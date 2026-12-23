@@ -44,6 +44,9 @@ object AppSettings {
     private val _reduceAnimation = MutableStateFlow(false)
     val reduceAnimation: StateFlow<Boolean> = _reduceAnimation.asStateFlow()
 
+    private val _animationSpeed = MutableStateFlow(1.0f)
+    val animationSpeed: StateFlow<Float> = _animationSpeed.asStateFlow()
+
     private val _reduceDynamicBlur = MutableStateFlow(false)
     val reduceDynamicBlur: StateFlow<Boolean> = _reduceDynamicBlur.asStateFlow()
 
@@ -84,6 +87,9 @@ object AppSettings {
         _autoplay.value = p.getBoolean("autoplay", true)
         _liquidGlassEnabled.value = p.getBoolean("liquid_glass_enabled", true)
         _glassPerformance.value = p.getBoolean("glass_performance", false)
+        _reduceAnimation.value = p.getBoolean("reduce_animation", false)
+        _animationSpeed.value = p.getFloat("animation_speed", 1.0f).coerceIn(0.5f, 2.0f)
+        _reduceDynamicBlur.value = p.getBoolean("reduce_dynamic_blur", false)
         _loudnessNormalization.value = p.getBoolean("loudness_normalization", false)
         _crossfadeSeconds.value = p.getInt("crossfade_seconds", 0).coerceIn(0, 12)
         _gaplessPlayback.value = p.getBoolean("gapless_playback", true)
@@ -141,6 +147,22 @@ object AppSettings {
     fun setGlassPerformance(enabled: Boolean) {
         _glassPerformance.value = enabled
         prefs?.edit()?.putBoolean("glass_performance", enabled)?.apply()
+    }
+
+    fun setReduceAnimation(enabled: Boolean) {
+        _reduceAnimation.value = enabled
+        prefs?.edit()?.putBoolean("reduce_animation", enabled)?.apply()
+    }
+
+    fun setAnimationSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _animationSpeed.value = clamped
+        prefs?.edit()?.putFloat("animation_speed", clamped)?.apply()
+    }
+
+    fun setReduceDynamicBlur(enabled: Boolean) {
+        _reduceDynamicBlur.value = enabled
+        prefs?.edit()?.putBoolean("reduce_dynamic_blur", enabled)?.apply()
     }
 
     fun setLoudnessNormalization(enabled: Boolean) {

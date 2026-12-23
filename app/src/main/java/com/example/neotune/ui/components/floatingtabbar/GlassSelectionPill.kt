@@ -126,6 +126,9 @@ internal class GlassPillMotion(
     /** "Reduce animation": every move lands at once, with no lift. */
     var reduceMotion: Boolean = false
 
+    /** Animation speed multiplier (0.5x = slower, 1.0x = normal, 2.0x = faster). */
+    var speedScale: Float = 1f
+
     private var travelPos = initialIndex.toDouble()
     private var travelVel = 0.0
     private var travelTarget = travelPos
@@ -241,8 +244,9 @@ internal class GlassPillMotion(
             try {
                 while (true) {
                     val now = withFrameNanos { it }
-                    val dt = if (last < 0) 0.0 else (now - last) / 1e9
+                    val rawDt = if (last < 0) 0.0 else ((now - last) / 1e9).coerceAtMost(0.05)
                     last = now
+                    val dt = rawDt * speedScale.coerceIn(0.5f, 2.0f)
                     if (!tick(dt, now / 1e9)) break
                 }
             } finally {
@@ -534,8 +538,12 @@ internal fun GlassSelectionPill(
     val glassPerformance by AppSettings.glassPerformance.collectAsStateWithLifecycle()
     val backdrop = remember(page, barGlass, tabRow, fillColor, glassPerformance) {
         SelectionPillBackdrop(page, barGlass, tabRow) {
-            if (glassPerformance) fillColor
-            else fillColor.copy(alpha = fillColor.alpha * (1f - motion.material))
+            if (glassPerformance) {
+                fillColor
+            } else {
+                val liftFactor = maxOf(motion.material, motion.glassPresence).coerceIn(0f, 1f)
+                fillColor.copy(alpha = fillColor.alpha * (1f - liftFactor))
+            }
         }
     }
     Box(

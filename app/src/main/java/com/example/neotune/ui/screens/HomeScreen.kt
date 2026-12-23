@@ -1,11 +1,13 @@
 package com.example.neotune.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,49 +17,43 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,24 +67,34 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Precision
-import com.example.neotune.LocalStorage
 import com.example.neotune.SongResult
 import com.example.neotune.data.model.CARD_ART_PX
+import com.example.neotune.data.model.HEADER_ART_PX
 import com.example.neotune.data.model.ShelfItem
 import com.example.neotune.data.model.artworkAt
 import com.example.neotune.data.model.scaledArtPx
+import com.example.neotune.ui.components.LocalAnimationSpeed
 import com.example.neotune.ui.components.LocalArtworkMotion
 import com.example.neotune.ui.components.LocalDockClearance
+import com.example.neotune.ui.components.LocalReduceMotion
 import com.example.neotune.ui.components.NeotuneHaptics
 import com.example.neotune.ui.components.PausedWhileScrolling
 import com.example.neotune.ui.components.ShelfCardsRowSkeleton
 import com.example.neotune.ui.components.ShelfRow
+import com.example.neotune.ui.components.mochyPressScale
+import com.example.neotune.ui.components.scaledSpring
 import com.example.neotune.ui.home.HomeUiState
-import java.util.Locale
+import kotlin.math.abs
 
-private val HomeCardShape = RoundedCornerShape(12.dp)
-private val FeaturedCardShape = RoundedCornerShape(24.dp)
+private val HomeCardShape = RoundedCornerShape(14.dp)
 private val ThumbnailBorderColor = Color.White.copy(alpha = 0.08f)
+private val HeroHeight = 380.dp
+private const val MAX_HERO_ITEMS = 6
+
+private data class HeroEntry(
+    val song: SongResult,
+    val eyebrow: String,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,20 +107,30 @@ fun HomeScreen(
     onChartClick: (String) -> Unit,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
-    onCountrySelected: (String) -> Unit,
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     artworkMotion: Boolean = true,
 ) {
-    var chooseCountry by rememberSaveable { mutableStateOf(false) }
-
-    val onOpenCountryPicker = remember { { chooseCountry = true } }
-    val featured = state.featuredSong
-    val onFeaturedClick = remember(featured, onSearchClick, onSongClick) {
-        { if (featured == null) onSearchClick() else onSongClick(featured) }
-    }
     val density = LocalDensity.current.density
     val cardArtPx = remember(density) { scaledArtPx(CARD_ART_PX, density) }
+    val heroArtPx = remember(density) { scaledArtPx(HEADER_ART_PX, density) }
+
+    val heroEntries = remember(state.featuredSong, state.recentTracks, state.trendingSongs) {
+        buildList {
+            val seen = HashSet<String>()
+            state.featuredSong?.let { song ->
+                if (seen.add(song.videoId)) add(HeroEntry(song, "Play again"))
+            }
+            state.recentTracks.forEach { song ->
+                if (size >= MAX_HERO_ITEMS) return@buildList
+                if (seen.add(song.videoId)) add(HeroEntry(song, "Recently played"))
+            }
+            state.trendingSongs.forEach { song ->
+                if (size >= MAX_HERO_ITEMS) return@buildList
+                if (seen.add(song.videoId)) add(HeroEntry(song, "Trending now"))
+            }
+        }
+    }
 
     val trendingRowState = rowStateFor("trending:${state.chartCountry}")
     val quickPicksRowState = rowStateFor("quick_picks:${state.chartCountry}")
@@ -137,67 +153,21 @@ fun HomeScreen(
                             .fillMaxSize()
                             .semantics { contentDescription = "home_feed_list" },
                     ) {
-                        item(key = "home_header", contentType = "header") {
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "NeoTune",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                FilledTonalIconButton(onClick = onSettingsClick) {
-                                    Icon(Icons.Default.Settings, contentDescription = "Settings")
-                                }
-                            }
-                        }
-
-                        item(key = "home_featured", contentType = "featured") {
-                            FeaturedTrack(
-                                song = featured,
-                                artPx = cardArtPx,
-                                label = "Play again",
-                                onClick = onFeaturedClick,
+                        item(key = "home_hero_carousel", contentType = "hero") {
+                            HomeHeroCarousel(
+                                entries = heroEntries,
+                                artPx = heroArtPx,
+                                onSongClick = onSongClick,
+                                onSongLongClick = onSongLongClick,
+                                onSearchClick = onSearchClick,
+                                onSettingsClick = onSettingsClick,
                             )
                         }
 
                         item(key = "home_trending_header", contentType = "section_header") {
                             Column {
-                                Spacer(Modifier.height(20.dp))
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 20.dp, end = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "Trending",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    val countryLabel = remember(state.chartCountry) {
-                                        chartCountryName(state.chartCountry)
-                                    }
-                                    TextButton(onClick = onOpenCountryPicker) {
-                                        Icon(Icons.Default.Public, null, Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            countryLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.widthIn(max = 160.dp),
-                                        )
-                                        Icon(Icons.Default.ArrowDropDown, "Choose chart country")
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(12.dp))
+                                SectionHeader("Trending")
                             }
                         }
 
@@ -303,17 +273,6 @@ fun HomeScreen(
             }
         }
     }
-
-    if (chooseCountry) {
-        ChartCountryDialog(
-            selected = state.chartCountry,
-            onDismiss = { chooseCountry = false },
-            onSelect = { code ->
-                onCountrySelected(code)
-                chooseCountry = false
-            },
-        )
-    }
 }
 
 @Composable
@@ -336,6 +295,297 @@ private fun rememberHomeArtworkRequest(url: String?, artPx: Int): ImageRequest? 
     }
 }
 
+/**
+ * Full-bleed edge-to-edge swipeable hero carousel inspired by Mochy Music:
+ * artwork fades seamlessly into the page background with subtle parallax motion,
+ * floating top chrome, a pill Play CTA, and animated capsule indicators.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeHeroCarousel(
+    entries: List<HeroEntry>,
+    artPx: Int,
+    onSongClick: (SongResult) -> Unit,
+    onSongLongClick: (SongResult) -> Unit,
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+) {
+    val backgroundColor = MaterialTheme.colorScheme.background
+    val isLight = backgroundColor.luminance() > 0.5f
+    val heroTextColor = if (isLight && entries.isEmpty()) Color.Black else Color.White
+    val heroMutedColor = heroTextColor.copy(alpha = 0.78f)
+    val speed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
+
+    val bottomScrim = remember(backgroundColor) {
+        Brush.verticalGradient(
+            0.0f to Color.Transparent,
+            0.38f to backgroundColor.copy(alpha = 0.18f),
+            0.68f to backgroundColor.copy(alpha = 0.72f),
+            1.0f to backgroundColor,
+        )
+    }
+    val topScrim = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Black.copy(alpha = 0.45f),
+            1.0f to Color.Transparent,
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(HeroHeight)
+            .background(backgroundColor),
+    ) {
+        if (entries.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                backgroundColor,
+                            ),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Welcome to NeoTune",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = heroMutedColor,
+                )
+                Text(
+                    text = "Find your next song",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = heroTextColor,
+                )
+                val searchInteraction = remember { MutableInteractionSource() }
+                Button(
+                    onClick = onSearchClick,
+                    shape = RoundedCornerShape(50),
+                    interactionSource = searchInteraction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White.copy(alpha = 0.85f),
+                        contentColor = Color.Black,
+                    ),
+                    modifier = Modifier.mochyPressScale(searchInteraction, 0.94f),
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Search music", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else {
+            val pagerState = rememberPagerState(pageCount = { entries.size })
+            val view = LocalView.current
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { contentDescription = "home_hero_pager" },
+                key = { page -> entries[page].song.videoId },
+            ) { page ->
+                val entry = entries[page]
+                val artwork = rememberHomeArtworkRequest(entry.song.thumbnailUrl, artPx)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .combinedClickable(
+                            onClick = { onSongClick(entry.song) },
+                            onLongClick = {
+                                NeotuneHaptics.playLongPress(view)
+                                onSongLongClick(entry.song)
+                            },
+                        ),
+                ) {
+                    if (artwork != null) {
+                        AsyncImage(
+                            model = artwork,
+                            contentDescription = entry.song.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                    translationX = if (reduceMotion) 0f else pageOffset * size.width * 0.24f
+                                    val scale = if (reduceMotion) 1f else 1f + (abs(pageOffset) * 0.08f).coerceAtMost(0.08f)
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.45f),
+                                modifier = Modifier.size(64.dp),
+                            )
+                        }
+                    }
+
+                    // Seamless fade into background + soft top contrast for floating controls
+                    Box(Modifier.fillMaxSize().background(bottomScrim))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .align(Alignment.TopCenter)
+                            .background(topScrim),
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 18.dp)
+                            .graphicsLayer {
+                                if (!reduceMotion) {
+                                    val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                    alpha = (1f - pageOffset * 0.65f).coerceIn(0.3f, 1f)
+                                    translationY = pageOffset * 18.dp.toPx()
+                                }
+                            },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = entry.eyebrow,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = entry.song.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        entry.song.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                            Text(
+                                text = artist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        val playInteraction = remember { MutableInteractionSource() }
+                        Button(
+                            onClick = { onSongClick(entry.song) },
+                            shape = RoundedCornerShape(50),
+                            interactionSource = playInteraction,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White.copy(alpha = 0.86f),
+                                contentColor = Color.Black,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                            modifier = Modifier.mochyPressScale(playInteraction, 0.94f),
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            if (entries.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 20.dp, bottom = 32.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    repeat(entries.size) { index ->
+                        val active = pagerState.currentPage == index
+                        val dotWidth by animateDpAsState(
+                            targetValue = if (active) 18.dp else 6.dp,
+                            animationSpec = scaledSpring(
+                                dampingRatio = 0.72f,
+                                baseStiffness = 380f,
+                                speed = speed,
+                                reduceMotion = reduceMotion,
+                            ),
+                            label = "heroDotWidth",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(6.dp)
+                                .width(dotWidth)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) Color.White else Color.White.copy(alpha = 0.38f),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Floating top bar over the hero artwork
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "NeoTune",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (entries.isEmpty() && isLight) Color.Black else Color.White,
+            )
+            val settingsInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .mochyPressScale(settingsInteraction, 0.9f)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.38f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(
+                    onClick = onSettingsClick,
+                    interactionSource = settingsInteraction,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Settings,
+                        contentDescription = "Settings",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun HomeChartCard(
     chart: ShelfItem,
@@ -349,10 +599,16 @@ private fun HomeChartCard(
             Unit
         }
     }
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         Modifier
             .width(150.dp)
-            .clickable(onClick = onClick),
+            .mochyPressScale(interactionSource, 0.96f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Box(
             Modifier
@@ -383,131 +639,6 @@ private fun HomeChartCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-private fun chartCountryName(code: String): String =
-    if (code == "ZZ") "Worldwide" else Locale.Builder().setRegion(code).build().displayCountry
-
-@Composable
-private fun ChartCountryDialog(selected: String, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
-    var filter by rememberSaveable { mutableStateOf("") }
-    val locale = Locale.getDefault()
-    val countries = remember(locale) {
-        LocalStorage.chartCountries
-            .map { code -> code to chartCountryName(code) }
-            .sortedWith(compareBy({ it.first != "ZZ" }, { it.second }))
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Chart country") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = filter,
-                    onValueChange = { filter = it },
-                    singleLine = true,
-                    label = { Text("Find a country") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                val matches = remember(countries, filter) {
-                    val q = filter.trim()
-                    if (q.isEmpty()) countries
-                    else countries.filter { (code, name) ->
-                        name.contains(q, true) || code.equals(q, true)
-                    }
-                }
-                if (matches.isEmpty()) Text("No matching countries", Modifier.padding(vertical = 16.dp))
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(matches, key = { it.first }) { (code, name) ->
-                        ListItem(
-                            headlineContent = { Text(name) },
-                            trailingContent = { if (code == selected) Icon(Icons.Default.Check, "Selected") },
-                            modifier = Modifier.clickable { onSelect(code) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun FeaturedTrack(song: SongResult?, artPx: Int, label: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val artwork = rememberHomeArtworkRequest(song?.thumbnailUrl, artPx)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .clip(FeaturedCardShape)
-            .background(colors.primaryContainer),
-    ) {
-        Box(
-            Modifier
-                .matchParentSize()
-                .drawWithCache {
-                    val center = Offset(size.width * 0.95f, size.height * 0.38f)
-                    val radius = size.height * 0.79f
-                    val ringColor = colors.onPrimaryContainer.copy(alpha = 0.12f)
-                    val outerColor = colors.onPrimaryContainer.copy(alpha = 0.09f)
-                    val hubColor = colors.primary.copy(alpha = 0.5f)
-                    val stroke = Stroke(1.dp.toPx())
-                    onDrawBehind {
-                        drawCircle(outerColor, radius, center)
-                        for (ring in 2..8) {
-                            drawCircle(ringColor, radius * ring / 9, center, style = stroke)
-                        }
-                        drawCircle(hubColor, radius * 0.22f, center)
-                        drawCircle(colors.primaryContainer, radius * 0.045f, center)
-                    }
-                },
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (song != null) Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onPrimaryContainer)
-                Text(
-                    song?.title ?: "Find your next song",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.onPrimaryContainer,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                song?.artist?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Button(onClick = onClick) {
-                    Icon(if (song == null) Icons.Default.Search else Icons.Default.PlayArrow, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (song == null) "Search music" else "Play")
-                }
-            }
-            if (artwork != null) {
-                AsyncImage(
-                    model = artwork,
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(88.dp)
-                        .clip(HomeCardShape),
-                    contentScale = ContentScale.Crop,
-                )
-            }
-        }
     }
 }
 
@@ -568,10 +699,14 @@ private fun HomeCard(song: SongResult, artPx: Int, onClick: () -> Unit, onLongCl
         }
     }
     val artwork = rememberHomeArtworkRequest(song.thumbnailUrl, artPx)
+    val interactionSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .width(150.dp)
+            .mochyPressScale(interactionSource, 0.96f)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = handleLongClick,
             )

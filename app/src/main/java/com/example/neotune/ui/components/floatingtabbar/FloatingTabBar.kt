@@ -219,6 +219,7 @@ fun FloatingTabBar(
     elevations: FloatingTabBarElevations = FloatingTabBarDefaults.elevations(),
     contentKey: Any? = null,
     mergeStandaloneWhenExpanded: Boolean = false,
+    onPillAnimatingChanged: (Boolean) -> Unit = {},
     content: FloatingTabBarScope.() -> Unit
 ) {
     val scope = remember(contentKey) { FloatingTabBarScopeImpl().apply { content() } }
@@ -257,6 +258,7 @@ fun FloatingTabBar(
                     sizes = sizes,
                     elevations = elevations,
                     tabBarContentModifier = tabBarContentModifier,
+                    onPillAnimatingChanged = onPillAnimatingChanged,
                     animatedVisibilityScope = this@AnimatedContent
                 )
             }
@@ -648,6 +650,7 @@ private fun SharedTransitionScope.ExpandedBar(
     sizes: FloatingTabBarSizes,
     elevations: FloatingTabBarElevations,
     tabBarContentModifier: @Composable () -> Modifier,
+    onPillAnimatingChanged: (Boolean) -> Unit = {},
     animatedVisibilityScope: AnimatedVisibilityScope
 ) {
     val standaloneTab = scope.standaloneTab.takeUnless { mergeStandalone }
@@ -699,6 +702,7 @@ private fun SharedTransitionScope.ExpandedBar(
                     elevations = elevations,
                     animatedVisibilityScope = animatedVisibilityScope,
                     tabBarContentModifier = tabBarContentModifier,
+                    onPillAnimatingChanged = onPillAnimatingChanged,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -775,23 +779,36 @@ private fun SharedTransitionScope.ExpandedTabs(
     elevations: FloatingTabBarElevations,
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier,
-    tabBarContentModifier: @Composable () -> Modifier
+    tabBarContentModifier: @Composable () -> Modifier,
+    onPillAnimatingChanged: (Boolean) -> Unit = {},
 ) {
     val inlineTab = scope.getInlineTab(selectedTabKey)
     val selectedTabIndex = tabs.indexOfFirst { it.key == selectedTabKey }
     val currentSelectedTabIndex by rememberUpdatedState(selectedTabIndex)
     val reduceAnimation by AppSettings.reduceAnimation.collectAsStateWithLifecycle()
+    val animationSpeed by AppSettings.animationSpeed.collectAsStateWithLifecycle()
     val reduceDynamicBlur by AppSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
-    val selectionSpec: AnimationSpec<Float> = if (reduceAnimation) {
-        snap()
-    } else {
-        GlassSpring
+    val selectionSpec: AnimationSpec<Float> = remember(reduceAnimation, animationSpeed) {
+        com.example.neotune.ui.components.scaledSpring(
+            dampingRatio = 0.72f,
+            baseStiffness = 320f,
+            speed = animationSpeed,
+            reduceMotion = reduceAnimation,
+        )
     }
     val haptics = rememberHaptics()
 
     val coroutineScope = rememberCoroutineScope()
     val pill = remember { GlassPillMotion(coroutineScope, selectedTabIndex.coerceAtLeast(0)) }
     pill.reduceMotion = reduceAnimation
+    pill.speedScale = animationSpeed
+    val currentOnPillAnimatingChanged by rememberUpdatedState(onPillAnimatingChanged)
+    LaunchedEffect(pill.isFlat) {
+        currentOnPillAnimatingChanged(!pill.isFlat)
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { currentOnPillAnimatingChanged(false) }
+    }
     // Only run the lifted GlassSelectionPill when a live app backdrop is actively recorded.
     val glassPill = isGlassSupported() && !reduceDynamicBlur && LocalLiveBackdropActive.current
     val barGlass = rememberLayerBackdrop()
