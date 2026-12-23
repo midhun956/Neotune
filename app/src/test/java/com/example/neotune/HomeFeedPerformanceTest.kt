@@ -116,11 +116,13 @@ class HomeFeedPerformanceTest {
         val cacheDir = Files.createTempDirectory("neotune_gen_test").toFile()
         try {
             val chartCalls = AtomicInteger(0)
+            val usStarted = CompletableDeferred<Unit>()
             val usGate = CompletableDeferred<Unit>()
             val remote = FakeRemoteSource(
                 chartsHandler = { country ->
                     chartCalls.incrementAndGet()
                     if (country == "US") {
+                        usStarted.complete(Unit)
                         usGate.await()
                         Result.success(YtMusicRepository.RegionalCharts(listOf(sampleTrack("us_old")), emptyList()))
                     } else {
@@ -138,12 +140,17 @@ class HomeFeedPerformanceTest {
             // Duplicate non-forced loads should coalesce
             repo.loadHome(this, "US", emptyList(), emptyList(), forceRefresh = false)
             repo.loadHome(this, "US", emptyList(), emptyList(), forceRefresh = false)
-            delay(20)
+            kotlinx.coroutines.withTimeout(5_000) { usStarted.await() }
             assertEquals(1, chartCalls.get())
 
             // Switch country while US is still blocked, then release US
             repo.loadHome(this, "JP", emptyList(), emptyList(), forceRefresh = false)
             usGate.complete(Unit)
+            kotlinx.coroutines.withTimeout(5_000) {
+                while (repo.state.value.trendingSongs.isEmpty()) {
+                    delay(10)
+                }
+            }
             delay(50)
 
             assertEquals("JP", repo.state.value.chartCountry)

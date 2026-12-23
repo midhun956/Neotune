@@ -7,8 +7,9 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        mavenCentral()
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         gradlePluginPortal()
+        mavenCentral()
     }
 }
 plugins {
@@ -18,9 +19,15 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        mavenCentral()
         // InnerTubeX and NewPipeExtractor are published via JitPack.
-        maven("https://jitpack.io")
+        maven("https://jitpack.io") {
+            content {
+                includeGroupByRegex("com\\.github\\..*")
+            }
+        }
+        // Google's official Maven Central mirror avoids HTTP 429 throttling on CI runners.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        mavenCentral()
     }
 }
 

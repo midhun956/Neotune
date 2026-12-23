@@ -82,8 +82,8 @@ object AppUpdater {
                     return@withContext UpdateState.Error(reason)
                 }
 
-                val body = response.body?.string()
-                if (body.isNullOrBlank()) {
+                val body = response.body.string()
+                if (body.isBlank()) {
                     return@withContext UpdateState.Error("Empty response from GitHub.")
                 }
                 val release = json.decodeFromString(GitHubRelease.serializer(), body)
