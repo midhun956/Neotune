@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
@@ -370,6 +371,7 @@ fun YouTubeMusicSearchScreen(
                         item(key = "top_result_card") {
                             TopResultCard(
                                 item = topResult,
+                                viewModel = viewModel,
                                 onSongClick = { song ->
                                     commitSearch()
                                     focus.clearFocus()
@@ -516,6 +518,7 @@ private fun SearchSectionHeader(title: String) {
 @Composable
 private fun TopResultCard(
     item: SearchResultItem,
+    viewModel: SearchViewModel,
     onSongClick: (SongResult) -> Unit,
     onArtistClick: (ArtistResult) -> Unit,
     onCollectionClick: (String) -> Unit,
@@ -524,6 +527,7 @@ private fun TopResultCard(
     val interaction = remember { MutableInteractionSource() }
     val primary = MaterialTheme.colorScheme.primary
     val container = MaterialTheme.colorScheme.surfaceContainerHigh
+    var showSongOptions by remember { mutableStateOf(false) }
 
     val title: String
     val subtitle: String
@@ -669,9 +673,23 @@ private fun TopResultCard(
                 )
             }
 
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
 
             if (isSong) {
+                IconButton(
+                    onClick = {
+                        NeotuneHaptics.playTick(view)
+                        showSongOptions = true
+                    },
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Song options",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
                 Box(
                     modifier = Modifier
                         .size(44.dp)
@@ -695,6 +713,30 @@ private fun TopResultCard(
                 )
             }
         }
+    }
+
+    if (showSongOptions && item is SongResult) {
+        val isDownloaded = viewModel.downloadedSongs.value.containsKey(item.videoId)
+        val isDownloading = viewModel.activeDownloads.value.contains(item.videoId)
+        com.example.neotune.SongOptionsSheet(
+            song = item,
+            isLiked = viewModel.isLiked(item),
+            onDismiss = { showSongOptions = false },
+            onPlayNext = { viewModel.playNext(item) },
+            onAddToPlaylist = {
+                viewModel.songToAddToPlaylist.value = item
+                viewModel.showAddToPlaylistSheet.value = true
+            },
+            onAddToQueue = { viewModel.addToQueue(item) },
+            onLike = { viewModel.toggleLike(item) },
+            onViewArtist = { viewModel.openArtistForSong(item) },
+            onViewArtistName = { artistName -> viewModel.openArtistByName(artistName, item) },
+            onViewAlbum = { viewModel.openAlbumForSong(item) },
+            onSongDetails = { viewModel.songForDetails.value = item },
+            isDownloaded = isDownloaded,
+            isDownloading = isDownloading,
+            onDownloadToggle = { viewModel.toggleDownload(item) },
+        )
     }
 }
 

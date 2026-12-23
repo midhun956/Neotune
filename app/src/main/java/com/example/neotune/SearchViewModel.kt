@@ -129,12 +129,16 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    val isShuffled = mutableStateOf(false)
+    val songForDetails = mutableStateOf<SongResult?>(null)
+
     private fun syncFromPlayer(player: Player, events: Player.Events? = null) {
         isPlaying.value = player.isPlaying
         isBuffering.value = player.playbackState == Player.STATE_BUFFERING
         playbackFailed.value = player.playerError != null
         loopMode.intValue = player.repeatMode
         isLooping.value = player.repeatMode != Player.REPEAT_MODE_OFF
+        isShuffled.value = player.shuffleModeEnabled
 
         val itemChanged = events == null || events.containsAny(
             Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -207,7 +211,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private var playJob: Job? = null
     private val downloadJobs = mutableMapOf<String, Job>()
     private val removingDownloads = mutableSetOf<String>()
-    private val downloadSemaphore = kotlinx.coroutines.sync.Semaphore(3)
 
     // --- Recently Played & Play Counts ---
     private val _recentlyPlayed = mutableStateOf<List<SongResult>>(emptyList())
@@ -748,18 +751,44 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         lastArtistBrowseId?.let(::loadArtistDetails)
     }
 
-    fun searchAndNavigateToArtist(artistName: String) {
+    fun openArtistByName(
+        artistName: String,
+        song: SongResult? = null,
+        playbackSong: com.example.neotune.data.model.Song? = _selectedPlaybackSong.value,
+    ) {
+        val cleanName = artistName.trim()
+        if (cleanName.isEmpty()) return
+        val matchedRef = playbackSong
+            ?.takeIf { song == null || it.videoId == song.videoId }
+            ?.artists
+            ?.firstOrNull { it.name.trim().equals(cleanName, ignoreCase = true) }
+            ?.browseId
+            ?.takeIf { it.isNotBlank() }
+        if (matchedRef != null) {
+            loadArtistDetails(matchedRef)
+            navigateToArtistDetail.value = true
+            return
+        }
+        searchAndNavigateToArtist(cleanName, splitPrimary = false)
+    }
+
+    fun searchAndNavigateToArtist(artistName: String, splitPrimary: Boolean = true) {
         if (isNavigatingToArtist || _isLoadingArtistDetails.value) return
         isNavigatingToArtist = true
         viewModelScope.launch {
             try {
-                // Parse primary artist out of multi-artist string
-                val primaryArtist = artistName.split(Regex("[,&]|\\b(feat|ft)\\b", RegexOption.IGNORE_CASE))
+                val query = if (splitPrimary) {
+                    artistName.split(Regex("[,&]|\\b(feat|ft)\\b", RegexOption.IGNORE_CASE))
                         .firstOrNull()?.trim() ?: artistName
-
-                val response = YouTubeMusicApi.search(primaryArtist, "Artists")
+                } else {
+                    artistName.trim()
+                }
+                val response = YouTubeMusicApi.search(query, "Artists")
                 val results = parseSearchResults(response, "artists")
-                val artist = results.filterIsInstance<ArtistResult>().firstOrNull { it.browseId != null }
+                    .filterIsInstance<ArtistResult>()
+                    .filter { it.browseId != null }
+                val artist = results.firstOrNull { it.name.trim().equals(query, ignoreCase = true) }
+                    ?: results.firstOrNull()
                 if (artist?.browseId != null) {
                     loadArtistDetails(artist.browseId)
                     navigateToArtistDetail.value = true
@@ -1138,11 +1167,22 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         activeDownloads.value = activeDownloads.value + videoId
         val job = viewModelScope.launch {
             try {
-                downloadSemaphore.acquire()
-                try {
-                    DownloadManager.downloadSong(ctx, song, cacheStorageLimit.value)
-                } finally {
-                    downloadSemaphore.release()
+                val result = DownloadManager.downloadSongWithResult(ctx, song, cacheStorageLimit.value)
+                when {
+                    result.success && !result.alreadyDownloaded -> {
+                        android.widget.Toast.makeText(
+                            ctx,
+                            "Downloaded \"${song.title}\"",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    !result.success -> {
+                        android.widget.Toast.makeText(
+                            ctx,
+                            result.error ?: "Download failed for \"${song.title}\"",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }
             } finally {
                 activeDownloads.value = activeDownloads.value - videoId

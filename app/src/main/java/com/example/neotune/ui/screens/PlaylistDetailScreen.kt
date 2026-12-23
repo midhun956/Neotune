@@ -681,12 +681,10 @@ private fun PlaylistSongRow(
                 },
                 onAddToQueue = { viewModel.addToQueue(song) },
                 onLike = { viewModel.toggleLike(song) },
-                onViewArtist = {
-                    song.artist?.let { viewModel.searchAndNavigateToArtist(it) }
-                },
-                onViewAlbum = {
-                    song.album?.let { viewModel.searchAndNavigateToAlbum(it) }
-                },
+                onViewArtist = { viewModel.openArtistForSong(song) },
+                onViewArtistName = { artistName -> viewModel.openArtistByName(artistName, song) },
+                onViewAlbum = { viewModel.openAlbumForSong(song) },
+                onSongDetails = { viewModel.songForDetails.value = song },
                 onRemoveFromPlaylist = onRemove,
                 isDownloaded = isDownloaded,
                 isDownloading = isDownloading,

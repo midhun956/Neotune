@@ -114,6 +114,8 @@ fun ExpandedPlayerSheet(
     var showLyricsProviders by remember { mutableStateOf(false) }
     var showSongDetails by remember { mutableStateOf(false) }
     var showSleepTimer by remember { mutableStateOf(false) }
+    var showArtistPicker by remember { mutableStateOf(false) }
+    var showAudioOutput by remember { mutableStateOf(false) }
     var lyricLines by remember(song.videoId) { mutableStateOf<List<LyricLine>>(emptyList()) }
     var lyricsLoading by remember(song.videoId) { mutableStateOf(false) }
     var lyricsError by remember(song.videoId) { mutableStateOf<String?>(null) }
@@ -125,6 +127,24 @@ fun ExpandedPlayerSheet(
         mutableLongStateOf(LyricsCache.getOffsetMs(ctxForLyrics, song.videoId))
     }
     val autoplayEnabled by AppSettings.autoplay.collectAsStateWithLifecycle()
+    val isShuffled = viewModel.isShuffled.value
+    val playbackSong = viewModel.selectedPlaybackSong.value?.takeIf { it.videoId == song.videoId }
+    val artists = remember(song.artist, playbackSong?.artists) {
+        splitArtistNames(song.artist, playbackSong?.artists.orEmpty())
+    }
+    val openArtist: () -> Unit = {
+        if (artists.size > 1) {
+            showArtistPicker = true
+        } else {
+            val single = artists.firstOrNull()
+            onClose()
+            if (single != null) {
+                viewModel.openArtistByName(single, song, playbackSong)
+            } else {
+                viewModel.openArtistForSong(song)
+            }
+        }
+    }
 
     BackHandler(enabled = showLyrics) {
         showLyrics = false
@@ -296,7 +316,7 @@ fun ExpandedPlayerSheet(
                 val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
                 val viewportHeight = maxHeight
                 val artSize = if (landscape) minOf(maxWidth * 0.36f, maxHeight - 64.dp, 320.dp)
-                    else minOf(maxWidth - 40.dp, maxHeight * 0.39f, 380.dp)
+                    else minOf(maxWidth - 40.dp, maxHeight * 0.44f, 396.dp)
                 val artScale by animateFloatAsState(
                     targetValue = if (isPlaying) 1f else 0.96f,
                     animationSpec = tween(durationMillis = 280, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
@@ -316,15 +336,7 @@ fun ExpandedPlayerSheet(
                             if (!showLyrics && finish(available.y)) Velocity(0f, available.y) else Velocity.Zero
                     }
                 }
-                val cover: @Composable () -> Unit = {
-                    Box(
-                        Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IconButton(onClick = onClose) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player")
-                        }
-                    }
+                val artworkBox: @Composable () -> Unit = {
                     Box(
                         Modifier
                             .size(artSize.coerceAtLeast(0.dp))
@@ -366,10 +378,9 @@ fun ExpandedPlayerSheet(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val likeIcon = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
-                        val likeIconTint = if (isLiked) MaterialTheme.colorScheme.primary else secondaryContentColor
                         val playPauseIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
                         val playPauseDescription = if (isPlaying) "Pause" else "Play"
+                        val shuffleTint = if (isShuffled) MaterialTheme.colorScheme.primary else secondaryContentColor
                         val loopIcon = when (repeatMode) {
                             Player.REPEAT_MODE_ONE -> Icons.Default.RepeatOne
                             else -> Icons.Default.Repeat
@@ -382,11 +393,26 @@ fun ExpandedPlayerSheet(
                             else -> "Repeat off"
                         }
 
-                        IconButton(onClick = {
-                            NeotuneHaptics.playTick(view)
-                            onLike()
-                        }) {
-                            Icon(imageVector = likeIcon, contentDescription = "Like", tint = likeIconTint)
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isShuffled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    else Color.Transparent
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            IconButton(onClick = {
+                                NeotuneHaptics.playTick(view)
+                                viewModel.toggleShuffle()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Shuffle,
+                                    contentDescription = if (isShuffled) "Shuffle on" else "Shuffle off",
+                                    tint = shuffleTint,
+                                )
+                            }
                         }
                         IconButton(onClick = {
                             NeotuneHaptics.playClick(view)
@@ -402,7 +428,7 @@ fun ExpandedPlayerSheet(
                         IconButton(
                             onClick = onPlayPause,
                             modifier = Modifier
-                                .size(if (compact) 56.dp else 64.dp)
+                                .size(if (compact) 56.dp else 66.dp)
                                 .background(Color.White, CircleShape)
                         ) {
                             if (viewModel.isBuffering.value) {
@@ -447,18 +473,15 @@ fun ExpandedPlayerSheet(
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+                    val outputIcon = remember(context, showAudioOutput) { activeAudioOutputIcon(context) }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = {
-                            NeotuneHaptics.playTick(view)
-                            showMenu = true
-                        }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More")
-                        }
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -475,30 +498,25 @@ fun ExpandedPlayerSheet(
                                 )
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (autoplayEnabled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    else Color.Transparent
-                                ),
-                        ) {
-                            IconButton(onClick = {
-                                NeotuneHaptics.playTick(view)
-                                viewModel.toggleAutoplay()
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.AllInclusive,
-                                    contentDescription = if (autoplayEnabled) "AutoPlay on" else "AutoPlay off",
-                                    tint = if (autoplayEnabled) MaterialTheme.colorScheme.primary else secondaryContentColor,
-                                )
-                            }
+                        IconButton(onClick = {
+                            NeotuneHaptics.playTick(view)
+                            showAudioOutput = true
+                        }) {
+                            Icon(
+                                imageVector = outputIcon,
+                                contentDescription = "Audio output",
+                                tint = secondaryContentColor,
+                            )
                         }
                         IconButton(onClick = {
                             NeotuneHaptics.playTick(view)
                             showQueue = true
                         }) {
-                            Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Show Queue")
+                            Icon(
+                                Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = "Show Queue",
+                                tint = secondaryContentColor,
+                            )
                         }
                     }
                 }
@@ -627,13 +645,26 @@ fun ExpandedPlayerSheet(
                         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                             if (landscape) {
                                 Column(
-                                    Modifier.weight(0.8f).draggable(
-                                        state = rememberDraggableState { pull(it) },
-                                        orientation = Orientation.Vertical,
-                                        onDragStopped = { finish(it) }
-                                    ),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) { cover() }
+                                    Modifier
+                                        .weight(0.85f)
+                                        .draggable(
+                                            state = rememberDraggableState { pull(it) },
+                                            orientation = Orientation.Vertical,
+                                            onDragStopped = { finish(it) }
+                                        )
+                                        .padding(start = 16.dp, end = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    IconButton(
+                                        onClick = onClose,
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player")
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    artworkBox()
+                                }
                             }
                             Column(
                                 modifier = Modifier
@@ -641,40 +672,109 @@ fun ExpandedPlayerSheet(
                                     .nestedScroll(sheetScroll)
                                     .verticalScroll(scroll)
                                     .heightIn(min = viewportHeight)
-                                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                                    .padding(horizontal = 24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                if (!landscape) cover()
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    song.title,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = song.artist ?: "Unknown Artist",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = secondaryContentColor,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.clickable {
-                                        viewModel.openArtistForSong(song)
-                                        onClose()
+                                if (!landscape) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp, bottom = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        IconButton(
+                                            onClick = onClose,
+                                            modifier = Modifier.size(36.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowDown,
+                                                contentDescription = "Close player",
+                                                tint = secondaryContentColor,
+                                            )
+                                        }
                                     }
-                                )
+                                    artworkBox()
+                                    Spacer(Modifier.height(24.dp))
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+
+                                // BitChord-style metadata row: title + artist left, Like + 3-dot right
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.Start,
+                                    ) {
+                                        Text(
+                                            text = song.title,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = contentColor,
+                                            textAlign = TextAlign.Start,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = song.artist ?: "Unknown Artist",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = secondaryContentColor,
+                                            textAlign = TextAlign.Start,
+                                            modifier = Modifier.clickable {
+                                                NeotuneHaptics.playTick(view)
+                                                openArtist()
+                                            },
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    IconButton(
+                                        onClick = {
+                                            NeotuneHaptics.playTick(view)
+                                            onLike()
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                            contentDescription = if (isLiked) "Unlike" else "Like",
+                                            tint = if (isLiked) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.88f),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            NeotuneHaptics.playTick(view)
+                                            showMenu = true
+                                        },
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.MoreVert,
+                                            contentDescription = "More options",
+                                            tint = contentColor.copy(alpha = 0.88f),
+                                        )
+                                    }
+                                }
+
                                 if (viewModel.playbackFailed.value) {
+                                    Spacer(Modifier.height(8.dp))
                                     Text(
                                         "This track could not be played. Tap play to retry.",
                                         color = contentColor,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        textAlign = TextAlign.Center
+                                        textAlign = TextAlign.Start,
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
+
+                                if (!landscape) {
+                                    Spacer(Modifier.weight(1f))
+                                } else {
+                                    Spacer(Modifier.height(12.dp))
+                                }
+
                                 CurrentLyricStrip(
                                     lines = lyricLines,
                                     position = position,
@@ -687,7 +787,9 @@ fun ExpandedPlayerSheet(
                                         showLyrics = true
                                     },
                                 )
+                                Spacer(Modifier.height(8.dp))
                                 PlayerBottomControls(compact = false)
+                                Spacer(Modifier.height(if (landscape) 12.dp else 18.dp))
                             }
                         }
                     }
@@ -889,10 +991,12 @@ fun ExpandedPlayerSheet(
                 val isDownloading = viewModel.activeDownloads.value.contains(videoId)
 
                 if (isDownloading) {
+                    val progressMap by com.example.neotune.DownloadManager.progress.collectAsState()
+                    val pct = ((progressMap[videoId] ?: 0f) * 100f).toInt().coerceIn(0, 100)
                     OptionItem(
                         icon = Icons.Filled.Cancel,
                         title = "Stop downloading",
-                        subtitle = "Cancel background downloading",
+                        subtitle = if (pct > 0) "Downloading ($pct%) — tap to cancel" else "Starting download — tap to cancel",
                         tint = MaterialTheme.colorScheme.error,
                         onClick = {
                             viewModel.cancelDownload(videoId)
@@ -929,12 +1033,11 @@ fun ExpandedPlayerSheet(
 
                 OptionItem(
                     icon = Icons.Filled.Person,
-                    title = "Open artist",
-                    subtitle = song.artist ?: "View artist page",
+                    title = if (artists.size > 1) "Open artists" else "Open artist",
+                    subtitle = if (artists.size > 1) artists.joinToString(", ") else (song.artist ?: "View artist page"),
                     onClick = {
                         showMenu = false
-                        onClose()
-                        viewModel.openArtistForSong(song)
+                        openArtist()
                     }
                 )
 
@@ -978,8 +1081,7 @@ fun ExpandedPlayerSheet(
             viewModel = viewModel,
             onViewArtist = {
                 showSongDetails = false
-                onClose()
-                viewModel.openArtistForSong(song)
+                openArtist()
             },
             onViewAlbum = {
                 showSongDetails = false
@@ -1095,6 +1197,24 @@ fun ExpandedPlayerSheet(
             confirmButton = {
                 TextButton(onClick = { showSleepTimer = false }) { Text("Close") }
             }
+        )
+    }
+
+    if (showArtistPicker) {
+        ArtistPickerSheet(
+            artists = artists,
+            onSelect = { selectedName ->
+                showArtistPicker = false
+                onClose()
+                viewModel.openArtistByName(selectedName, song, playbackSong)
+            },
+            onDismiss = { showArtistPicker = false },
+        )
+    }
+
+    if (showAudioOutput) {
+        AudioOutputSheet(
+            onDismiss = { showAudioOutput = false },
         )
     }
 
@@ -1305,11 +1425,19 @@ fun QueueSongRow(
                     showOptionsSheet = false
                 },
                 onViewArtist = {
-                    song.artist?.let { viewModel.searchAndNavigateToArtist(it) }
+                    viewModel.openArtistForSong(song)
+                    showOptionsSheet = false
+                },
+                onViewArtistName = { artistName ->
+                    viewModel.openArtistByName(artistName, song)
                     showOptionsSheet = false
                 },
                 onViewAlbum = {
-                    song.album?.let { viewModel.searchAndNavigateToAlbum(it) }
+                    viewModel.openAlbumForSong(song)
+                    showOptionsSheet = false
+                },
+                onSongDetails = {
+                    viewModel.songForDetails.value = song
                     showOptionsSheet = false
                 },
                 isDownloaded = isDownloaded,
@@ -1324,7 +1452,7 @@ fun QueueSongRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SongDetailsBottomSheet(
+fun SongDetailsBottomSheet(
     song: SongResult,
     durationMs: Long,
     viewModel: SearchViewModel,

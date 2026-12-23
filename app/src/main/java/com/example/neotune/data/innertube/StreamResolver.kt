@@ -807,12 +807,19 @@ object StreamResolver {
             // has no ceiling of its own. Within the setting's ceiling it is the
             // answer; above it (best Opus over Standard's 128kbps) extraction
             // below can pick the lower rung, and this is kept as the fallback.
-            val found = innerTubeXStreamAllowingUploads(videoId, maxKbps, requireM4a)
-                ?.takeIf { if (requireM4a) it.downloadExtension == "m4a" else it.downloadExtension == "webm" }
+            val rawFound = innerTubeXStreamAllowingUploads(videoId, maxKbps, requireM4a)
+            val allowed = if (requireM4a) setOf("m4a") else setOf("m4a", "webm")
+            val found = rawFound?.takeIf {
+                if (requireM4a) it.downloadExtension == "m4a" else it.downloadExtension == "webm"
+            }
+            val fallbackFound = rawFound?.takeIf { it.downloadExtension in allowed }
             if (found != null) {
                 offered = true
                 if (found.kbps <= maxKbps) return@withContext found
                 TrackLog.d(TAG, "InnerTubeX's ${found.kbps}kbps is over the ${maxKbps}kbps download ceiling for $videoId")
+            } else if (fallbackFound != null) {
+                offered = true
+                TrackLog.d(TAG, "InnerTubeX offered ${fallbackFound.downloadExtension} (${fallbackFound.kbps}kbps) for $videoId; trying extraction for Opus")
             }
 
             // The failsafe changes how the URL is found, not which container the
@@ -833,8 +840,8 @@ object StreamResolver {
             }.onSuccess { return@withContext it }
                 .onFailure { TrackLog.w(TAG, "extraction found no $format for $videoId: ${it.message}") }
 
-            // A rung above the ceiling beats no download at all; extraction does the same.
-            found?.let { return@withContext it }
+            // A rung above the ceiling or alternate allowed container beats no download at all.
+            (found ?: fallbackFound)?.let { return@withContext it }
             if (offered) error("Couldn't reach a downloadable copy just now — try again")
             error("No downloadable audio for this track")
         }

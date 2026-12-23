@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -124,8 +125,8 @@ fun CurrentLyricStrip(
             val adjusted = (position.positionMs + offsetMs).coerceAtLeast(0L)
             when {
                 displayLines.isEmpty() && isLoading -> "Loading lyrics…"
-                displayLines.isEmpty() && lyricsUnavailable -> "Lyrics unavailable"
-                displayLines.isEmpty() -> "Tap to view lyrics"
+                displayLines.isEmpty() && lyricsUnavailable -> ""
+                displayLines.isEmpty() -> "Lyrics"
                 !isSynced -> displayLines.firstOrNull { !SECTION_HEADER_REGEX.matches(it.text.trim()) }?.text ?: "Lyrics"
                 else -> {
                     val active = displayLines.lastOrNull { it.timeMs in 0..adjusted }
@@ -134,13 +135,20 @@ fun CurrentLyricStrip(
             }
         }
     }
+    if (currentText.isEmpty()) return
+
+    val speed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
     val hasActiveLine = displayLines.isNotEmpty()
+    val animMs = scaledDurationMs(220, speed, reduceMotion)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = if (hasActiveLine) 0.08f else 0.04f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -148,18 +156,34 @@ fun CurrentLyricStrip(
             imageVector = Icons.Default.Lyrics,
             contentDescription = null,
             tint = Color.White.copy(alpha = if (hasActiveLine) 0.72f else 0.45f),
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(15.dp),
         )
-        Text(
-            text = currentText,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (hasActiveLine && isPlaying) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = Color.White.copy(alpha = if (hasActiveLine) 0.85f else 0.50f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        androidx.compose.animation.AnimatedContent(
+            targetState = currentText,
+            transitionSpec = {
+                if (reduceMotion) {
+                    androidx.compose.animation.EnterTransition.None togetherWith
+                        androidx.compose.animation.ExitTransition.None
+                } else {
+                    (fadeIn(tween(animMs, easing = LYRIC_EASING)) +
+                        androidx.compose.animation.slideInVertically(tween(animMs, easing = LYRIC_EASING)) { it / 2 }) togetherWith
+                        (fadeOut(tween((animMs * 0.7f).toInt().coerceAtLeast(1))) +
+                            androidx.compose.animation.slideOutVertically(tween(animMs, easing = LYRIC_EASING)) { -it / 2 })
+                }
+            },
+            label = "lyricStripLine",
             modifier = Modifier.weight(1f),
-        )
+        ) { lineText ->
+            Text(
+                text = lineText,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (hasActiveLine && isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = Color.White.copy(alpha = if (hasActiveLine) 0.90f else 0.50f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -224,15 +248,18 @@ fun SyncedLyricsPanel(
             }
         }
     }
+    val speed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
+
     LaunchedEffect(autoFollow, listState.isScrollInProgress, isPlaying) {
         if (!autoFollow && isPlaying && !listState.isScrollInProgress) {
-            delay(4_500L)
+            delay(3_500L)
             autoFollow = true
         }
     }
 
     var placed by remember(displayLines) { mutableStateOf(false) }
-    LaunchedEffect(activeIndex, autoFollow, isSynced) {
+    LaunchedEffect(activeIndex, autoFollow, isSynced, speed, reduceMotion) {
         if (autoFollow && isSynced && activeIndex >= 0 && activeIndex in displayLines.indices) {
             while (listState.layoutInfo.viewportSize.height <= 0) {
                 androidx.compose.runtime.withFrameNanos {}
@@ -240,8 +267,8 @@ fun SyncedLyricsPanel(
             val layout = listState.layoutInfo
             val anchor = -(layout.viewportSize.height * 0.24f).toInt()
             val visible = layout.visibleItemsInfo.firstOrNull { it.index == activeIndex }
-            if (!placed || visible == null) {
-                if (!placed) {
+            if (!placed || visible == null || reduceMotion) {
+                if (!placed || reduceMotion) {
                     listState.scrollToItem(activeIndex, scrollOffset = anchor)
                     placed = true
                 } else {
@@ -253,30 +280,28 @@ fun SyncedLyricsPanel(
                 if (abs(delta) > 4f) {
                     listState.animateScrollBy(
                         value = delta,
-                        animationSpec = tween(durationMillis = 400, easing = LYRIC_EASING),
+                        animationSpec = tween(
+                            durationMillis = scaledDurationMs(340, speed, reduceMotion),
+                            easing = LYRIC_EASING,
+                        ),
                     )
                 }
             }
         }
     }
 
-    val offsetLabel = remember(offsetMs) {
-        if (offsetMs == 0L) "0.0s"
-        else String.format(Locale.US, "%+.1fs", offsetMs / 1000.0)
-    }
-
     Column(modifier = modifier.fillMaxSize()) {
-        // BitChord-style understated source link + timing controls
+        // Minimal BitChord-style source label (no offset clutter)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 4.dp),
+                .padding(horizontal = 20.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = if (onChangeProvider != null) {
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
@@ -289,73 +314,25 @@ fun SyncedLyricsPanel(
                     Modifier.padding(vertical = 4.dp)
                 },
             ) {
-                val syncTag = when {
-                    displayLines.isEmpty() -> null
-                    hasWordSync -> "Word sync"
-                    isSynced -> "Synced"
-                    else -> "Plain"
-                }
+                val label = sourceLabel?.takeIf { it.isNotBlank() } ?: "Lyrics"
                 Text(
-                    text = listOfNotNull(sourceLabel, syncTag).joinToString(" • ").ifEmpty { "Lyrics" },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.62f),
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.56f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (onChangeProvider != null) TextDecoration.Underline else null,
                 )
                 if (onChangeProvider != null) {
                     Icon(
                         imageVector = Icons.Default.SwapHoriz,
                         contentDescription = "Change lyrics source",
-                        tint = Color.White.copy(alpha = 0.55f),
-                        modifier = Modifier.size(14.dp),
+                        tint = Color.White.copy(alpha = 0.48f),
+                        modifier = Modifier.size(13.dp),
                     )
                 }
             }
 
-            if (isSynced && displayLines.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                ) {
-                    TextButton(
-                        onClick = {
-                            NeotuneHaptics.playTick(view)
-                            onOffsetChange(offsetMs - 500L)
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp),
-                    ) {
-                        Text("-0.5s", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-                    }
-                    Text(
-                        text = offsetLabel,
-                        color = if (offsetMs == 0L) Color.White.copy(alpha = 0.65f) else Color(0xFF9CD4FF),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = offsetMs != 0L) {
-                                NeotuneHaptics.playTick(view)
-                                onOffsetChange(0L)
-                            }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                    TextButton(
-                        onClick = {
-                            NeotuneHaptics.playTick(view)
-                            onOffsetChange(offsetMs + 500L)
-                        },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.height(28.dp),
-                    ) {
-                        Text("+0.5s", color = Color.White.copy(alpha = 0.85f), fontSize = 11.5.sp)
-                    }
-                }
-            } else if (!isLoading && onChangeProvider == null) {
+            if (!isLoading && displayLines.isEmpty() && onChangeProvider == null) {
                 FilledTonalIconButton(
                     onClick = onRetry,
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -410,20 +387,21 @@ fun SyncedLyricsPanel(
                     }
                 }
                 else -> {
+                    val alphaAnimMs = scaledDurationMs(260, speed, reduceMotion)
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(
                             start = 20.dp,
                             end = 20.dp,
-                            top = 36.dp,
-                            bottom = 96.dp,
+                            top = 28.dp,
+                            bottom = 84.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .fadingEdges(
                                 topPx = with(density) { 28.dp.toPx() },
-                                bottomPx = with(density) { 56.dp.toPx() },
+                                bottomPx = with(density) { 52.dp.toPx() },
                             ),
                     ) {
                         itemsIndexed(
@@ -436,22 +414,22 @@ fun SyncedLyricsPanel(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = if (index == 0) 6.dp else 20.dp, bottom = 4.dp),
+                                        .padding(top = if (index == 0) 6.dp else 18.dp, bottom = 4.dp),
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(Color.White.copy(alpha = 0.14f))
-                                            .padding(horizontal = 11.dp, vertical = 4.dp),
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
                                     ) {
                                         Text(
                                             text = sectionTitle.uppercase(Locale.US),
                                             style = MaterialTheme.typography.labelMedium.copy(
-                                                letterSpacing = 1.3.sp,
+                                                letterSpacing = 1.2.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 11.5.sp,
+                                                fontSize = 11.sp,
                                             ),
-                                            color = Color.White.copy(alpha = 0.9f),
+                                            color = Color.White.copy(alpha = 0.88f),
                                         )
                                     }
                                 }
@@ -462,7 +440,10 @@ fun SyncedLyricsPanel(
                                 val isActiveGap = index == activeIndex
                                 val gapSwell by animateFloatAsState(
                                     targetValue = if (isActiveGap) 1f else 0f,
-                                    animationSpec = tween(durationMillis = if (isActiveGap) 400 else 320, easing = LYRIC_EASING),
+                                    animationSpec = tween(
+                                        durationMillis = scaledDurationMs(if (isActiveGap) 320 else 240, speed, reduceMotion),
+                                        easing = LYRIC_EASING,
+                                    ),
                                     label = "gapSwell",
                                 )
                                 if (gapSwell > 0.01f) {
@@ -470,7 +451,7 @@ fun SyncedLyricsPanel(
                                         contentAlignment = Alignment.CenterStart,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(42.dp * gapSwell)
+                                            .height(38.dp * gapSwell)
                                             .alpha(gapSwell)
                                             .clickable {
                                                 NeotuneHaptics.playTick(view)
@@ -490,25 +471,16 @@ fun SyncedLyricsPanel(
                             val isActive = isSynced && index == activeIndex
                             val step = if (activeIndex < 0) 0 else abs(index - activeIndex).coerceAtMost(LINE_FALLOFF_ALPHA_PHONE.lastIndex)
                             val targetAlpha = when {
-                                !isSynced -> 0.95f
+                                !isSynced -> 0.92f
                                 isActive -> 1f
-                                !autoFollow -> 0.80f
+                                !autoFollow -> 0.72f
                                 else -> LINE_FALLOFF_ALPHA_PHONE[step]
                             }
                             val lineAlpha by animateFloatAsState(
                                 targetValue = targetAlpha,
-                                animationSpec = tween(400, easing = LYRIC_EASING),
+                                animationSpec = tween(alphaAnimMs, easing = LYRIC_EASING),
                                 label = "lyricAlpha",
                             )
-                            val scaleTarget = if (isSynced && !isActive) 0.98f else 1f
-                            val interaction = remember { MutableInteractionSource() }
-                            val pressed by interaction.collectIsPressedAsState()
-                            val rowScale by animateFloatAsState(
-                                targetValue = if (pressed) 0.96f else scaleTarget,
-                                animationSpec = tween(220, easing = LYRIC_EASING),
-                                label = "lyricScale",
-                            )
-
                             val alignEnd = isDuet && line.alignment == LyricAlignment.End
                             val textAlign = if (alignEnd) TextAlign.End else TextAlign.Start
 
@@ -522,15 +494,12 @@ fun SyncedLyricsPanel(
                                     )
                                     .graphicsLayer {
                                         alpha = lineAlpha
-                                        scaleX = rowScale
-                                        scaleY = rowScale
+                                        val s = if (isSynced && !isActive) 0.97f else 1f
+                                        scaleX = s
+                                        scaleY = s
                                     }
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = androidx.compose.foundation.LocalIndication.current,
-                                        enabled = isSynced && line.timeMs >= 0L,
-                                    ) {
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(enabled = isSynced && line.timeMs >= 0L) {
                                         NeotuneHaptics.playTick(view)
                                         autoFollow = true
                                         onSeekToLine((line.timeMs - offsetMs).coerceAtLeast(0L))
@@ -538,9 +507,9 @@ fun SyncedLyricsPanel(
                                     .padding(vertical = 4.dp, horizontal = 2.dp),
                             ) {
                                 val lineStyle = TextStyle(
-                                    fontSize = if (isSynced) 29.sp else 20.sp,
+                                    fontSize = if (isSynced) 27.sp else 20.sp,
                                     fontWeight = FontWeight.Bold,
-                                    lineHeight = if (isSynced) 36.sp else 28.sp,
+                                    lineHeight = if (isSynced) 34.sp else 28.sp,
                                     textAlign = textAlign,
                                 )
                                 if (isActive && line.isWordSynced) {
@@ -559,51 +528,17 @@ fun SyncedLyricsPanel(
 
                                 val backing = line.background
                                 if (backing != null && backing.text.isNotBlank()) {
-                                    Spacer(Modifier.height(4.dp))
+                                    Spacer(Modifier.height(3.dp))
                                     Text(
                                         text = backing.text,
-                                        color = Color.White.copy(alpha = if (isActive) 0.72f else 0.56f),
-                                        fontSize = 20.sp,
+                                        color = Color.White.copy(alpha = if (isActive) 0.72f else 0.52f),
+                                        fontSize = 18.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontStyle = FontStyle.Italic,
-                                        lineHeight = 26.sp,
+                                        lineHeight = 24.sp,
                                         textAlign = textAlign,
                                     )
                                 }
-                            }
-                        }
-                    }
-
-                    // Floating "Sync" pill when user manually scrolls away
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isSynced && !autoFollow && activeIndex >= 0,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 20.dp, bottom = 16.dp),
-                    ) {
-                        SmallFloatingActionButton(
-                            onClick = {
-                                NeotuneHaptics.playTick(view)
-                                autoFollow = true
-                                scope.launch {
-                                    val viewportHeight = listState.layoutInfo.viewportSize.height
-                                    val anchor = if (viewportHeight > 0) -(viewportHeight * 0.24f).toInt() else 0
-                                    listState.animateScrollToItem(activeIndex, scrollOffset = anchor)
-                                }
-                            },
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF121216),
-                            shape = CircleShape,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Default.MyLocation, contentDescription = "Resync lyrics", modifier = Modifier.size(16.dp))
-                                Text("Sync", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }

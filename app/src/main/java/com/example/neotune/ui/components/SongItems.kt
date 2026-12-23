@@ -343,12 +343,17 @@ fun SongRowItem(
                         onLike = { viewModel.toggleLike(song) },
                         onViewArtist = {
                             if (onViewArtist != null) onViewArtist.invoke()
-                            else song.artist?.let { viewModel.searchAndNavigateToArtist(it) }
+                            else viewModel.openArtistForSong(song)
+                        },
+                        onViewArtistName = { artistName ->
+                            if (onViewArtist != null) onViewArtist.invoke()
+                            else viewModel.openArtistByName(artistName, song)
                         },
                         onViewAlbum = {
                             if (onViewAlbum != null) onViewAlbum.invoke()
-                            else song.album?.let { viewModel.searchAndNavigateToAlbum(it) }
+                            else viewModel.openAlbumForSong(song)
                         },
+                        onSongDetails = { viewModel.songForDetails.value = song },
                         isDownloaded = isDownloaded,
                         isDownloading = isDownloading,
                         onDownloadToggle = {

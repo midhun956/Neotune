@@ -42,12 +42,19 @@ enum class DownloadStatus {
     COMPLETED,
 }
 
+data class DownloadResult(
+    val success: Boolean,
+    val alreadyDownloaded: Boolean = false,
+    val error: String? = null,
+)
+
 object DownloadManager {
     private const val TAG = "NeoTune"
     private const val REGISTRY_FILE = "offline_registry.json"
     private const val CACHE_DIR = "offline_cache"
     private const val ARTWORK_DIR = "offline_artwork"
     private const val CHUNK_SIZE = 2L * 1024 * 1024
+    private const val MAX_ZERO_PROGRESS_RETRIES = 2
 
     private val json = Json { ignoreUnknownKeys = true }
     private val mutex = Mutex()
@@ -58,6 +65,20 @@ object DownloadManager {
 
     private val _statuses = MutableStateFlow<Map<String, DownloadStatus>>(emptyMap())
     val statuses: StateFlow<Map<String, DownloadStatus>> = _statuses.asStateFlow()
+
+    internal fun isValidAudioContentType(contentType: String?): Boolean {
+        val normalized = contentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        return normalized.isEmpty() ||
+            normalized.startsWith("audio/") ||
+            normalized == "application/octet-stream"
+    }
+
+    internal fun canResumeTempFile(
+        existingBytes: Long,
+        totalBytes: Long,
+        savedMeta: String?,
+        expectedMeta: String,
+    ): Boolean = existingBytes in 1 until totalBytes && savedMeta == expectedMeta
 
     fun getLocalFileSync(context: Context, videoId: String): File? {
         val file = File(File(context.filesDir, CACHE_DIR), videoId)
@@ -104,7 +125,13 @@ object DownloadManager {
 
     suspend fun loadRegistry(context: Context): Map<String, OfflineTrack> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            readRegistryUnlocked(context).toMap()
+            val registry = readRegistryUnlocked(context)
+            val staleKeys = registry.keys.filter { getLocalFileSync(context, it) == null }
+            if (staleKeys.isNotEmpty()) {
+                staleKeys.forEach { registry.remove(it) }
+                writeRegistryUnlocked(context, registry)
+            }
+            registry.toMap()
         }
     }
 
@@ -112,12 +139,13 @@ object DownloadManager {
 
     suspend fun getTotalCacheSize(context: Context): Long = withContext(Dispatchers.IO) {
         val cacheDir = File(context.filesDir, CACHE_DIR)
-        val downloadsBytes = if (cacheDir.exists()) {
-            cacheDir.listFiles()?.filter { !it.name.endsWith(".download") }?.sumOf { it.length() } ?: 0L
+        if (cacheDir.exists()) {
+            cacheDir.listFiles()
+                ?.filter { !it.name.endsWith(".download") && !it.name.endsWith(".download.meta") }
+                ?.sumOf { it.length() } ?: 0L
         } else {
             0L
         }
-        downloadsBytes
     }
 
     fun getStreamingCacheSize(context: Context): Long {
@@ -140,90 +168,123 @@ object DownloadManager {
      * Intentional downloads are never auto-evicted by the streaming cache.
      */
     suspend fun downloadSong(context: Context, song: SongResult, limitStr: String = ""): Boolean =
-        withContext(Dispatchers.IO) {
-            val videoId = song.videoId
-            val cacheDir = File(context.filesDir, CACHE_DIR).apply { mkdirs() }
-            val targetFile = File(cacheDir, videoId)
-            if (targetFile.exists() && targetFile.length() > 0L) {
-                withRegistryLock(context) { registry ->
-                    if (!registry.containsKey(videoId)) {
-                        registry[videoId] = OfflineTrack(
-                            song = song,
-                            downloadedAt = System.currentTimeMillis(),
-                            lastPlayedAt = System.currentTimeMillis(),
-                            fileSize = targetFile.length(),
-                        )
+        downloadSongWithResult(context, song, limitStr).success
+
+    suspend fun downloadSongWithResult(
+        context: Context,
+        song: SongResult,
+        limitStr: String = "",
+    ): DownloadResult = withContext(Dispatchers.IO) {
+        val videoId = song.videoId
+        val cacheDir = File(context.filesDir, CACHE_DIR).apply { mkdirs() }
+        val targetFile = File(cacheDir, videoId)
+        if (targetFile.exists() && targetFile.length() > 0L) {
+            withRegistryLock(context) { registry ->
+                if (!registry.containsKey(videoId)) {
+                    registry[videoId] = OfflineTrack(
+                        song = song,
+                        downloadedAt = System.currentTimeMillis(),
+                        lastPlayedAt = System.currentTimeMillis(),
+                        fileSize = targetFile.length(),
+                    )
+                }
+            }
+            _progress.value = _progress.value - videoId
+            _statuses.value = _statuses.value + (videoId to DownloadStatus.COMPLETED)
+            return@withContext DownloadResult(success = true, alreadyDownloaded = true)
+        }
+
+        _statuses.value = _statuses.value + (videoId to DownloadStatus.QUEUED)
+        downloadSemaphore.withPermit {
+            val tempFile = File(cacheDir, "$videoId.download")
+            val metaFile = File(cacheDir, "$videoId.download.meta")
+            try {
+                _statuses.value = _statuses.value + (videoId to DownloadStatus.DOWNLOADING)
+                _progress.value = _progress.value + (videoId to 0f)
+
+                val maxKbps = AppSettings.downloadQuality.value.maxKbps
+                val stream = StreamResolver.resolveForDownload(videoId, maxKbps)
+                val url = stream.url
+                val headers = StreamResolver.mediaHeadersFor(url)
+                val clen = android.net.Uri.parse(url).getQueryParameter("clen")?.toLongOrNull()
+
+                val ok = if (clen != null && clen > 0L) {
+                    val expectedMeta = "$clen|${stream.mimeType}"
+                    val savedMeta = runCatching { metaFile.takeIf { it.exists() }?.readText() }.getOrNull()
+                    val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+                    val resumeFrom = if (canResumeTempFile(existingBytes, clen, savedMeta, expectedMeta)) {
+                        _progress.value = _progress.value + (videoId to (existingBytes.toFloat() / clen).coerceIn(0f, 1f))
+                        existingBytes
+                    } else {
+                        tempFile.delete()
+                        runCatching { metaFile.writeText(expectedMeta) }
+                        0L
+                    }
+                    downloadChunked(url, headers, tempFile, resumeFrom, clen) { done ->
+                        _progress.value = _progress.value + (videoId to (done.toFloat() / clen).coerceIn(0f, 1f))
+                    }
+                } else {
+                    tempFile.delete()
+                    metaFile.delete()
+                    downloadSingle(url, headers, tempFile) { done, total ->
+                        if (total > 0L) {
+                            _progress.value = _progress.value + (videoId to (done.toFloat() / total).coerceIn(0f, 1f))
+                        }
                     }
                 }
-                _statuses.value = _statuses.value + (videoId to DownloadStatus.COMPLETED)
-                return@withContext true
-            }
 
-            _statuses.value = _statuses.value + (videoId to DownloadStatus.QUEUED)
-            downloadSemaphore.withPermit {
-                val tempFile = File(cacheDir, "$videoId.download")
-                try {
-                    _statuses.value = _statuses.value + (videoId to DownloadStatus.DOWNLOADING)
-                    _progress.value = _progress.value + (videoId to 0f)
-
-                    val maxKbps = AppSettings.downloadQuality.value.maxKbps
-                    val url = StreamResolver.resolveForDownload(videoId, maxKbps).url
-                    val headers = StreamResolver.mediaHeadersFor(url)
-                    val clen = android.net.Uri.parse(url).getQueryParameter("clen")?.toLongOrNull()
-
-                    val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
-                    val ok = if (clen != null && clen > 0L) {
-                        downloadChunked(url, headers, tempFile, existingBytes, clen) { done ->
-                            _progress.value = _progress.value + (videoId to (done.toFloat() / clen).coerceIn(0f, 1f))
-                        }
-                    } else {
-                        downloadSingle(url, headers, tempFile) { done, total ->
-                            if (total > 0L) {
-                                _progress.value = _progress.value + (videoId to (done.toFloat() / total).coerceIn(0f, 1f))
-                            }
-                        }
-                    }
-
-                    if (!ok || !tempFile.exists() || tempFile.length() <= 0L) {
-                        tempFile.delete()
-                        _statuses.value = _statuses.value + (videoId to DownloadStatus.FAILED)
-                        return@withPermit false
-                    }
-
-                    val finalSize = tempFile.length()
-                    if (targetFile.exists()) targetFile.delete()
-                    if (!tempFile.renameTo(targetFile)) {
-                        tempFile.copyTo(targetFile, overwrite = true)
-                        tempFile.delete()
-                    }
-
-                    // Cache artwork offline in the background (best-effort)
-                    cacheArtwork(context, song)
-
-                    withRegistryLock(context) { registry ->
-                        registry[videoId] = OfflineTrack(
-                            song = song,
-                            downloadedAt = System.currentTimeMillis(),
-                            lastPlayedAt = System.currentTimeMillis(),
-                            fileSize = finalSize,
-                        )
-                    }
-
-                    _progress.value = _progress.value - videoId
-                    _statuses.value = _statuses.value + (videoId to DownloadStatus.COMPLETED)
-                    true
-                } catch (e: CancellationException) {
-                    _statuses.value = _statuses.value + (videoId to DownloadStatus.PAUSED)
-                    throw e
-                } catch (e: Exception) {
-                    TrackLog.e(TAG, "Download failed for $videoId: ${e.message}", e)
+                val finalSize = tempFile.length()
+                val sizeValid = tempFile.exists() && finalSize > 0L && (clen == null || clen <= 0L || finalSize == clen)
+                if (!ok || !sizeValid) {
+                    TrackLog.w(TAG, "Download verification failed for $videoId (ok=$ok, size=$finalSize, expected=$clen)")
                     tempFile.delete()
+                    metaFile.delete()
                     _progress.value = _progress.value - videoId
                     _statuses.value = _statuses.value + (videoId to DownloadStatus.FAILED)
-                    false
+                    return@withPermit DownloadResult(
+                        success = false,
+                        error = "Download incomplete — please try again",
+                    )
                 }
+
+                if (targetFile.exists()) targetFile.delete()
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    tempFile.delete()
+                }
+                metaFile.delete()
+
+                // Cache artwork offline in the background (best-effort)
+                cacheArtwork(context, song)
+
+                withRegistryLock(context) { registry ->
+                    registry[videoId] = OfflineTrack(
+                        song = song,
+                        downloadedAt = System.currentTimeMillis(),
+                        lastPlayedAt = System.currentTimeMillis(),
+                        fileSize = finalSize,
+                    )
+                }
+
+                _progress.value = _progress.value - videoId
+                _statuses.value = _statuses.value + (videoId to DownloadStatus.COMPLETED)
+                DownloadResult(success = true)
+            } catch (e: CancellationException) {
+                _statuses.value = _statuses.value + (videoId to DownloadStatus.PAUSED)
+                throw e
+            } catch (e: Exception) {
+                TrackLog.e(TAG, "Download failed for $videoId: ${e.message}", e)
+                tempFile.delete()
+                metaFile.delete()
+                _progress.value = _progress.value - videoId
+                _statuses.value = _statuses.value + (videoId to DownloadStatus.FAILED)
+                DownloadResult(
+                    success = false,
+                    error = e.message?.takeIf { it.isNotBlank() } ?: "Download failed",
+                )
             }
         }
+    }
 
     private suspend fun downloadChunked(
         url: String,
@@ -235,19 +296,33 @@ object DownloadManager {
     ): Boolean {
         val maxRange = minOf(CHUNK_SIZE, PlayerClient.rangeBytesFor(url))
         var pos = startPos.coerceIn(0L, totalBytes)
-        FileOutputStream(tempFile, pos > 0L).use { fos ->
+        var zeroProgressRetries = 0
+        var fos = FileOutputStream(tempFile, pos > 0L)
+        try {
             while (pos < totalBytes) {
                 currentCoroutineContext().ensureActive()
                 val end = minOf(pos + maxRange - 1, totalBytes - 1)
-                val reqBuilder = Request.Builder()
-                    .url(url)
-                    .header("Range", "bytes=$pos-$end")
+                val reqBuilder = Request.Builder().url(url)
                 headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+                // Apply Range last so stream headers can never clobber the bounded slice.
+                reqBuilder.header("Range", "bytes=$pos-$end")
 
-                Http.transportClient.newCall(reqBuilder.build()).execute().use { resp ->
+                var chunkRead = 0L
+                val shouldContinue = Http.transportClient.newCall(reqBuilder.build()).execute().use { resp ->
                     if (!resp.isSuccessful) {
                         TrackLog.w(TAG, "Chunk download HTTP ${resp.code} at $pos-$end")
                         return false
+                    }
+                    if (!isValidAudioContentType(resp.header("Content-Type"))) {
+                        TrackLog.w(TAG, "Chunk download invalid Content-Type=${resp.header("Content-Type")}")
+                        return false
+                    }
+                    // If the server ignored Range and returned 200 while resuming, restart cleanly from byte 0.
+                    if (pos > 0L && resp.code == 200) {
+                        TrackLog.w(TAG, "Server returned 200 instead of 206 while resuming at $pos; restarting from 0")
+                        fos.close()
+                        pos = 0L
+                        fos = FileOutputStream(tempFile, false)
                     }
                     val body = resp.body
                     body.byteStream().use { input ->
@@ -257,14 +332,28 @@ object DownloadManager {
                             currentCoroutineContext().ensureActive()
                             fos.write(buf, 0, n)
                             pos += n
+                            chunkRead += n
                             onProgress(pos)
                         }
                     }
+                    true
+                }
+                if (!shouldContinue) return false
+                if (chunkRead == 0L) {
+                    zeroProgressRetries++
+                    if (zeroProgressRetries > MAX_ZERO_PROGRESS_RETRIES) {
+                        TrackLog.w(TAG, "Chunk download stalled with 0 bytes at $pos/$totalBytes")
+                        return false
+                    }
+                } else {
+                    zeroProgressRetries = 0
                 }
             }
             fos.flush()
+        } finally {
+            runCatching { fos.close() }
         }
-        return pos >= totalBytes
+        return pos == totalBytes
     }
 
     private suspend fun downloadSingle(
@@ -276,7 +365,14 @@ object DownloadManager {
         val reqBuilder = Request.Builder().url(url)
         headers.forEach { (k, v) -> reqBuilder.header(k, v) }
         Http.transportClient.newCall(reqBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) return false
+            if (!resp.isSuccessful) {
+                TrackLog.w(TAG, "Single download HTTP ${resp.code}")
+                return false
+            }
+            if (!isValidAudioContentType(resp.header("Content-Type"))) {
+                TrackLog.w(TAG, "Single download invalid Content-Type=${resp.header("Content-Type")}")
+                return false
+            }
             val body = resp.body
             val total = body.contentLength()
             var written = 0L
@@ -293,8 +389,8 @@ object DownloadManager {
                 }
                 fos.flush()
             }
+            return written > 0L && (total <= 0L || written == total)
         }
-        return true
     }
 
     private fun cacheArtwork(context: Context, song: SongResult) {
@@ -318,6 +414,7 @@ object DownloadManager {
         withContext(Dispatchers.IO) {
             File(File(context.filesDir, CACHE_DIR), videoId).delete()
             File(File(context.filesDir, CACHE_DIR), "$videoId.download").delete()
+            File(File(context.filesDir, CACHE_DIR), "$videoId.download.meta").delete()
             File(File(context.filesDir, ARTWORK_DIR), "$videoId.jpg").delete()
             withRegistryLock(context) { registry ->
                 registry.remove(videoId)

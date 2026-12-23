@@ -553,8 +553,30 @@ fun SongOptionsSheet(
         onRemoveFromPlaylist: (() -> Unit)? = null,
         isDownloaded: Boolean = false,
         isDownloading: Boolean = false,
-        onDownloadToggle: () -> Unit = {}
+        onDownloadToggle: () -> Unit = {},
+        knownArtists: List<com.example.neotune.data.model.ArtistRef> = emptyList(),
+        onViewArtistName: ((String) -> Unit)? = null,
+        onSongDetails: (() -> Unit)? = null,
+        showViewArtist: Boolean = true,
+        showViewAlbum: Boolean = true,
 ) {
+    var showArtistPicker by remember { mutableStateOf(false) }
+    val artists = remember(song.artist, knownArtists) {
+        com.example.neotune.ui.components.splitArtistNames(song.artist, knownArtists)
+    }
+
+    if (showArtistPicker) {
+        com.example.neotune.ui.components.ArtistPickerSheet(
+            artists = artists,
+            onSelect = { name ->
+                if (onViewArtistName != null) onViewArtistName(name) else onViewArtist()
+                onDismiss()
+            },
+            onDismiss = { showArtistPicker = false },
+        )
+        return
+    }
+
     ModalBottomSheet(
             onDismissRequest = onDismiss,
             containerColor = MaterialTheme.colorScheme.surface,
@@ -658,12 +680,14 @@ fun SongOptionsSheet(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
             )
 
-            // ── List option rows ───────────────────────────────────────────────
+            // ── List option rows (consistent everywhere) ───────────────────────
             if (isDownloading) {
+                val progressMap by DownloadManager.progress.collectAsState()
+                val pct = ((progressMap[song.videoId] ?: 0f) * 100f).toInt().coerceIn(0, 100)
                 SongOptionRow(
                         icon = Icons.Filled.Cancel,
                         title = "Stop downloading",
-                        subtitle = "Cancel background downloading",
+                        subtitle = if (pct > 0) "Downloading ($pct%) — tap to cancel" else "Starting download — tap to cancel",
                         tint = MaterialTheme.colorScheme.error,
                         onClick = { onDownloadToggle(); onDismiss() }
                 )
@@ -676,20 +700,40 @@ fun SongOptionsSheet(
                         onClick = { onDownloadToggle(); onDismiss() }
                 )
             }
-            if (!song.artist.isNullOrBlank()) {
+            if (showViewArtist && !song.artist.isNullOrBlank()) {
                 SongOptionRow(
                         icon = Icons.Filled.Person,
-                        title = "View artist",
-                        subtitle = song.artist,
-                        onClick = { onViewArtist(); onDismiss() }
+                        title = if (artists.size > 1) "View artists" else "View artist",
+                        subtitle = if (artists.size > 1) artists.joinToString(", ") else song.artist,
+                        onClick = {
+                            if (artists.size > 1) {
+                                showArtistPicker = true
+                            } else {
+                                val single = artists.firstOrNull()
+                                if (onViewArtistName != null && single != null) {
+                                    onViewArtistName(single)
+                                } else {
+                                    onViewArtist()
+                                }
+                                onDismiss()
+                            }
+                        }
                 )
             }
-            if (!song.album.isNullOrBlank()) {
+            if (showViewAlbum) {
                 SongOptionRow(
                         icon = Icons.Filled.Album,
                         title = "View album",
-                        subtitle = song.album,
+                        subtitle = song.album?.takeIf { it.isNotBlank() } ?: "View album details",
                         onClick = { onViewAlbum(); onDismiss() }
+                )
+            }
+            if (onSongDetails != null) {
+                SongOptionRow(
+                        icon = Icons.Filled.Info,
+                        title = "Song details",
+                        subtitle = "Audio quality, codec, source & track info",
+                        onClick = { onSongDetails(); onDismiss() }
                 )
             }
             onRemoveFromPlaylist?.let { removeCallback ->

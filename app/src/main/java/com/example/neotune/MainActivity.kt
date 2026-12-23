@@ -195,6 +195,15 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         }
     }
 
+    var availableUpdate by remember { mutableStateOf<com.example.neotune.data.AppUpdater.ReleaseInfo?>(null) }
+    LaunchedEffect(Unit) {
+        delay(600L)
+        val result = com.example.neotune.data.AppUpdater.checkForUpdates()
+        if (result is com.example.neotune.data.AppUpdater.UpdateState.UpdateAvailable) {
+            availableUpdate = result.release
+        }
+    }
+
     var showMiniCreatePlaylistDialog by remember { mutableStateOf(false) }
     val horizontalOffset = remember { Animatable(0f) }
 
@@ -626,11 +635,49 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                 },
                 onAddToQueue = { viewModel.addToQueue(song) },
                 onLike = { viewModel.toggleLike(song) },
-                onViewArtist = { song.artist?.let { viewModel.searchAndNavigateToArtist(it) } },
-                onViewAlbum = { song.album?.let { viewModel.searchAndNavigateToAlbum(it) } },
+                onViewArtist = { viewModel.openArtistForSong(song) },
+                onViewArtistName = { artistName -> viewModel.openArtistByName(artistName, song) },
+                onViewAlbum = { viewModel.openAlbumForSong(song) },
+                onSongDetails = { viewModel.songForDetails.value = song },
                 isDownloaded = isDownloaded,
                 isDownloading = isDownloading,
                 onDownloadToggle = { viewModel.toggleDownload(song) },
+            )
+        }
+
+        viewModel.songForDetails.value?.let { detailsSong ->
+            com.example.neotune.ui.components.SongDetailsBottomSheet(
+                song = detailsSong,
+                durationMs = if (viewModel.selectedSong.value?.videoId == detailsSong.videoId) durationMs else 0L,
+                viewModel = viewModel,
+                onViewArtist = {
+                    viewModel.songForDetails.value = null
+                    viewModel.openArtistForSong(detailsSong)
+                },
+                onViewAlbum = {
+                    viewModel.songForDetails.value = null
+                    viewModel.openAlbumForSong(detailsSong)
+                },
+                onDismiss = { viewModel.songForDetails.value = null },
+            )
+        }
+
+        availableUpdate?.let { release ->
+            val context = androidx.compose.ui.platform.LocalContext.current
+            com.example.neotune.ui.components.UpdateAvailableDialog(
+                release = release,
+                onUpdate = {
+                    availableUpdate = null
+                    val targetUrl = release.apkAsset?.downloadUrl ?: release.releaseUrl
+                    runCatching {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(targetUrl),
+                        )
+                        context.startActivity(intent)
+                    }
+                },
+                onDismiss = { availableUpdate = null },
             )
         }
 
