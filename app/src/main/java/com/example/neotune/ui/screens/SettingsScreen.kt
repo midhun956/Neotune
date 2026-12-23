@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -88,18 +89,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.neotune.BuildConfig
 import com.example.neotune.DownloadManager
 import com.example.neotune.SearchViewModel
 import com.example.neotune.data.LocalBackupManager
+import com.example.neotune.data.settings.AppIcon
+import com.example.neotune.data.settings.AppIconManager
 import com.example.neotune.data.settings.AppSettings
 import com.example.neotune.data.settings.AudioQuality
 import com.example.neotune.playback.AudioCache
@@ -426,6 +433,8 @@ private fun AppearanceSettingsPage(viewModel: SearchViewModel) {
                 }
             }
         }
+
+        AppIconSettingsGroup()
 
         SettingsGroup(title = "Now Playing Background") {
             Column(Modifier.padding(16.dp)) {
@@ -941,6 +950,125 @@ private fun BackupSettingsPage(viewModel: SearchViewModel) {
         }
 
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun AppIconSettingsGroup() {
+    val context = LocalContext.current
+    val view = LocalView.current
+    var activeIcon by remember { mutableStateOf(AppIconManager.getActiveIcon(context)) }
+    val rows = remember { AppIcon.entries.chunked(3) }
+
+    SettingsGroup(title = "App Icon") {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column {
+                Text(
+                    "Launcher Icon",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "Choose your Chord Pulse icon style. Your launcher may take a moment to update.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            rows.forEach { rowIcons ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rowIcons.forEach { icon ->
+                        val selected = activeIcon == icon
+                        val interactionSource = remember { MutableInteractionSource() }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .mochyPressScale(interactionSource, pressedScale = 0.92f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                ) {
+                                    if (!selected) {
+                                        NeotuneHaptics.playTick(view)
+                                        AppIconManager.setIcon(context, icon)
+                                        activeIcon = icon
+                                        Toast.makeText(
+                                            context,
+                                            "Icon set to ${icon.label}",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Image(
+                                    painter = painterResource(icon.previewRes),
+                                    contentDescription = icon.label,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                            },
+                                            shape = RoundedCornerShape(16.dp),
+                                        ),
+                                )
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(4.dp)
+                                            .size(18.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = icon.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    repeat(3 - rowIcons.size) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
     }
 }
 

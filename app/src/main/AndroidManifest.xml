@@ -25,12 +25,134 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:label="@string/app_name"
-            android:theme="@style/Theme.Neotune">
+            android:theme="@style/Theme.Neotune" />
+
+        <!-- Default launcher icon: Neon AMOLED -->
+        <activity-alias
+            android:name=".MainActivityNeonAmoled"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_neon_amoled"
+            android:roundIcon="@mipmap/ic_icon_neon_amoled"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityLiquidGlass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_liquid_glass"
+            android:roundIcon="@mipmap/ic_icon_liquid_glass"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityGlassDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_glass_dark"
+            android:roundIcon="@mipmap/ic_icon_glass_dark"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityGlassClear"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_glass_clear"
+            android:roundIcon="@mipmap/ic_icon_glass_clear"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivitySunsetCoral"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_sunset_coral"
+            android:roundIcon="@mipmap/ic_icon_sunset_coral"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityAuroraCyan"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_aurora_cyan"
+            android:roundIcon="@mipmap/ic_icon_aurora_cyan"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityEmeraldLime"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_emerald_lime"
+            android:roundIcon="@mipmap/ic_icon_emerald_lime"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityBwDark"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_bw_dark"
+            android:roundIcon="@mipmap/ic_icon_bw_dark"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityBwLight"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_icon_bw_light"
+            android:roundIcon="@mipmap/ic_icon_bw_light"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".playback.PlaybackService"
