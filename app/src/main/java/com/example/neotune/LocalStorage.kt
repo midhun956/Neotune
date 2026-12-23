@@ -22,12 +22,18 @@ object LocalStorage {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    fun observePlaybackLibrary(context: Context, onRecentChanged: () -> Unit, onLikesChanged: () -> Unit): () -> Unit {
+    fun observePlaybackLibrary(
+        context: Context,
+        onRecentChanged: () -> Unit,
+        onLikesChanged: () -> Unit,
+        onPlayCountsChanged: () -> Unit = {},
+    ): () -> Unit {
         val preferences = prefs(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
                 KEY_RECENTLY_PLAYED -> onRecentChanged()
                 KEY_LIKED_SONGS -> onLikesChanged()
+                KEY_PLAY_COUNTS -> onPlayCountsChanged()
             }
         }
         preferences.registerOnSharedPreferenceChangeListener(listener)
@@ -157,5 +163,51 @@ object LocalStorage {
 
     fun loadCacheLimit(context: Context): String {
         return prefs(context).getString("cache_storage_limit", "1.0 GB") ?: "1.0 GB"
+    }
+
+    // --- Play Counts (powers "On repeat" hero curation) ---
+    private const val KEY_PLAY_COUNTS = "play_counts"
+    private const val MAX_PLAY_COUNT_ENTRIES = 120
+
+    fun loadPlayCounts(context: Context): Map<String, Int> {
+        val encoded = prefs(context).getString(KEY_PLAY_COUNTS, null) ?: return emptyMap()
+        return try {
+            json.decodeFromString(MapSerializer(String.serializer(), Int.serializer()), encoded)
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun incrementPlayCount(context: Context, videoId: String): Map<String, Int> {
+        if (videoId.isBlank()) return loadPlayCounts(context)
+        val current = loadPlayCounts(context).toMutableMap()
+        current[videoId] = (current[videoId] ?: 0) + 1
+        val trimmed = if (current.size > MAX_PLAY_COUNT_ENTRIES) {
+            current.entries.sortedByDescending { it.value }.take(MAX_PLAY_COUNT_ENTRIES).associate { it.key to it.value }
+        } else {
+            current
+        }
+        val encoded = json.encodeToString(MapSerializer(String.serializer(), Int.serializer()), trimmed)
+        prefs(context).edit().putString(KEY_PLAY_COUNTS, encoded).apply()
+        return trimmed
+    }
+
+    // --- Recent Search Queries ---
+    private const val KEY_RECENT_SEARCHES = "recent_searches"
+    private const val MAX_RECENT_SEARCHES = 12
+
+    fun loadRecentSearches(context: Context): List<String> {
+        val encoded = prefs(context).getString(KEY_RECENT_SEARCHES, null) ?: return emptyList()
+        return try {
+            json.decodeFromString(ListSerializer(String.serializer()), encoded)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveRecentSearches(context: Context, queries: List<String>) {
+        val normalized = queries.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_RECENT_SEARCHES)
+        val encoded = json.encodeToString(ListSerializer(String.serializer()), normalized)
+        prefs(context).edit().putString(KEY_RECENT_SEARCHES, encoded).apply()
     }
 }

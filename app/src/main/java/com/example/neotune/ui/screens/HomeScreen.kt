@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,18 +84,15 @@ import com.example.neotune.ui.components.ShelfCardsRowSkeleton
 import com.example.neotune.ui.components.ShelfRow
 import com.example.neotune.ui.components.mochyPressScale
 import com.example.neotune.ui.components.scaledSpring
+import com.example.neotune.ui.home.HeroEntry
 import com.example.neotune.ui.home.HomeUiState
+import com.example.neotune.ui.home.buildHeroEntries
 import kotlin.math.abs
 
 private val HomeCardShape = RoundedCornerShape(14.dp)
 private val ThumbnailBorderColor = Color.White.copy(alpha = 0.08f)
-private val HeroHeight = 380.dp
+private val HeroHeight = 396.dp
 private const val MAX_HERO_ITEMS = 6
-
-private data class HeroEntry(
-    val song: SongResult,
-    val eyebrow: String,
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,26 +108,33 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
     artworkMotion: Boolean = true,
+    likedSongs: List<SongResult> = emptyList(),
+    playlists: Map<String, List<SongResult>> = emptyMap(),
+    playCounts: Map<String, Int> = emptyMap(),
 ) {
     val density = LocalDensity.current.density
     val cardArtPx = remember(density) { scaledArtPx(CARD_ART_PX, density) }
     val heroArtPx = remember(density) { scaledArtPx(HEADER_ART_PX, density) }
 
-    val heroEntries = remember(state.featuredSong, state.recentTracks, state.trendingSongs) {
-        buildList {
-            val seen = HashSet<String>()
-            state.featuredSong?.let { song ->
-                if (seen.add(song.videoId)) add(HeroEntry(song, "Play again"))
-            }
-            state.recentTracks.forEach { song ->
-                if (size >= MAX_HERO_ITEMS) return@buildList
-                if (seen.add(song.videoId)) add(HeroEntry(song, "Recently played"))
-            }
-            state.trendingSongs.forEach { song ->
-                if (size >= MAX_HERO_ITEMS) return@buildList
-                if (seen.add(song.videoId)) add(HeroEntry(song, "Trending now"))
-            }
-        }
+    val heroEntries = remember(
+        state.featuredSong,
+        state.recentTracks,
+        state.quickPicksSongs,
+        state.trendingSongs,
+        likedSongs,
+        playlists,
+        playCounts,
+    ) {
+        buildHeroEntries(
+            featuredSong = state.featuredSong,
+            recentTracks = state.recentTracks,
+            quickPicksSongs = state.quickPicksSongs,
+            trendingSongs = state.trendingSongs,
+            likedSongs = likedSongs,
+            playlists = playlists,
+            playCounts = playCounts,
+            maxItems = MAX_HERO_ITEMS,
+        )
     }
 
     val trendingRowState = rowStateFor("trending:${state.chartCountry}")
@@ -312,22 +317,27 @@ private fun HomeHeroCarousel(
 ) {
     val backgroundColor = MaterialTheme.colorScheme.background
     val isLight = backgroundColor.luminance() > 0.5f
-    val heroTextColor = if (isLight && entries.isEmpty()) Color.Black else Color.White
+    val heroTextColor = if (isLight) Color(0xFF111111) else Color.White
     val heroMutedColor = heroTextColor.copy(alpha = 0.78f)
+    val dotActiveColor = if (isLight) Color(0xFF111111) else Color.White
+    val dotInactiveColor = dotActiveColor.copy(alpha = 0.34f)
+    val playContainer = if (isLight) Color(0xFF111111).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.88f)
+    val playContent = if (isLight) Color.White else Color.Black
     val speed = LocalAnimationSpeed.current
     val reduceMotion = LocalReduceMotion.current
 
     val bottomScrim = remember(backgroundColor) {
         Brush.verticalGradient(
             0.0f to Color.Transparent,
-            0.38f to backgroundColor.copy(alpha = 0.18f),
-            0.68f to backgroundColor.copy(alpha = 0.72f),
+            0.34f to backgroundColor.copy(alpha = 0.12f),
+            0.62f to backgroundColor.copy(alpha = 0.62f),
+            0.84f to backgroundColor.copy(alpha = 0.92f),
             1.0f to backgroundColor,
         )
     }
     val topScrim = remember {
         Brush.verticalGradient(
-            0.0f to Color.Black.copy(alpha = 0.45f),
+            0.0f to Color.Black.copy(alpha = 0.44f),
             1.0f to Color.Transparent,
         )
     }
@@ -336,6 +346,7 @@ private fun HomeHeroCarousel(
         modifier = Modifier
             .fillMaxWidth()
             .height(HeroHeight)
+            .clipToBounds()
             .background(backgroundColor),
     ) {
         if (entries.isEmpty()) {
@@ -354,7 +365,7 @@ private fun HomeHeroCarousel(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -374,8 +385,8 @@ private fun HomeHeroCarousel(
                     shape = RoundedCornerShape(50),
                     interactionSource = searchInteraction,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White.copy(alpha = 0.85f),
-                        contentColor = Color.Black,
+                        containerColor = playContainer,
+                        contentColor = playContent,
                     ),
                     modifier = Modifier.mochyPressScale(searchInteraction, 0.94f),
                     contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
@@ -389,12 +400,15 @@ private fun HomeHeroCarousel(
             val pagerState = rememberPagerState(pageCount = { entries.size })
             val view = LocalView.current
 
+            // Layer 1: Full-bleed swipeable artwork with Mochy parallax strictly clipped to bounds
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .semantics { contentDescription = "home_hero_pager" },
                 key = { page -> entries[page].song.videoId },
+                beyondViewportPageCount = 1,
             ) { page ->
                 val entry = entries[page]
                 val artwork = rememberHomeArtworkRequest(entry.song.thumbnailUrl, artPx)
@@ -402,6 +416,7 @@ private fun HomeHeroCarousel(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .clipToBounds()
                         .combinedClickable(
                             onClick = { onSongClick(entry.song) },
                             onLongClick = {
@@ -419,10 +434,13 @@ private fun HomeHeroCarousel(
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                    translationX = if (reduceMotion) 0f else pageOffset * size.width * 0.24f
-                                    val scale = if (reduceMotion) 1f else 1f + (abs(pageOffset) * 0.08f).coerceAtMost(0.08f)
-                                    scaleX = scale
-                                    scaleY = scale
+                                    val baseScale = if (reduceMotion) 1f else 1.08f
+                                    scaleX = baseScale
+                                    scaleY = baseScale
+                                    translationX = if (reduceMotion) 0f else {
+                                        (pageOffset * size.width * 0.28f)
+                                            .coerceIn(-size.width * 0.35f, size.width * 0.35f)
+                                    }
                                 },
                         )
                     } else {
@@ -440,72 +458,86 @@ private fun HomeHeroCarousel(
                             )
                         }
                     }
+                }
+            }
 
-                    // Seamless fade into background + soft top contrast for floating controls
-                    Box(Modifier.fillMaxSize().background(bottomScrim))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(110.dp)
-                            .align(Alignment.TopCenter)
-                            .background(topScrim),
+            // Layer 2: Pinned seamless gradient scrims so the bottom seam never tears during swipes
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(bottomScrim),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .align(Alignment.TopCenter)
+                    .background(topScrim),
+            )
+
+            // Layer 3: Text & Play CTA overlay crossfading smoothly inside the clipped hero bounds
+            val currentIdx = pagerState.currentPage.coerceIn(0, entries.lastIndex)
+            val fraction = pagerState.currentPageOffsetFraction
+            val activeEntry = entries[currentIdx]
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 8.dp),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .graphicsLayer {
+                            if (!reduceMotion) {
+                                val absOffset = abs(fraction)
+                                alpha = (1f - absOffset * 1.45f).coerceIn(0f, 1f)
+                                translationX = fraction * -20.dp.toPx()
+                                translationY = -absOffset * 5.dp.toPx()
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = activeEntry.eyebrow,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = heroMutedColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, bottom = 18.dp)
-                            .graphicsLayer {
-                                if (!reduceMotion) {
-                                    val pageOffset = abs((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                                    alpha = (1f - pageOffset * 0.65f).coerceIn(0.3f, 1f)
-                                    translationY = pageOffset * 18.dp.toPx()
-                                }
-                            },
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+                    Text(
+                        text = activeEntry.song.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = heroTextColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    activeEntry.song.artist?.takeIf { it.isNotBlank() }?.let { artist ->
                         Text(
-                            text = entry.eyebrow,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White.copy(alpha = 0.85f),
+                            text = artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = heroMutedColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = entry.song.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        entry.song.artist?.takeIf { it.isNotBlank() }?.let { artist ->
-                            Text(
-                                text = artist,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color.White.copy(alpha = 0.78f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        val playInteraction = remember { MutableInteractionSource() }
-                        Button(
-                            onClick = { onSongClick(entry.song) },
-                            shape = RoundedCornerShape(50),
-                            interactionSource = playInteraction,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color.White.copy(alpha = 0.86f),
-                                contentColor = Color.Black,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
-                            modifier = Modifier.mochyPressScale(playInteraction, 0.94f),
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Play", fontWeight = FontWeight.SemiBold)
-                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    val playInteraction = remember { MutableInteractionSource() }
+                    Button(
+                        onClick = { onSongClick(activeEntry.song) },
+                        shape = RoundedCornerShape(50),
+                        interactionSource = playInteraction,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = playContainer,
+                            contentColor = playContent,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+                        modifier = Modifier.mochyPressScale(playInteraction, 0.94f),
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -535,9 +567,7 @@ private fun HomeHeroCarousel(
                                 .height(6.dp)
                                 .width(dotWidth)
                                 .clip(CircleShape)
-                                .background(
-                                    if (active) Color.White else Color.White.copy(alpha = 0.38f),
-                                ),
+                                .background(if (active) dotActiveColor else dotInactiveColor),
                         )
                     }
                 }

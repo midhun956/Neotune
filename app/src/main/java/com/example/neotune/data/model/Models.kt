@@ -149,6 +149,29 @@ internal fun isYouTubeThumbnailHost(url: String): Boolean {
         host == "img.youtube.com" || host.endsWith(".youtube.com")
 }
 
+/**
+ * True when [url] looks like square/album artwork rather than a 16:9 YouTube
+ * video frame thumbnail.
+ */
+fun isCleanSquareArtworkUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    return isGoogleImageHost(url) && !isYouTubeThumbnailHost(url)
+}
+
+/**
+ * Prefers catalogue songs (`!isVideo`) with clean square album art ahead of
+ * music-video uploads or landscape `ytimg.com` thumbnails. Falls back to the
+ * original list when no non-video tracks are available.
+ */
+fun List<Song>.preferSongsOverVideos(minPreferredCount: Int = 1): List<Song> {
+    if (isEmpty()) return this
+    val songsOnly = filterNot { it.isVideo }
+    val pool = if (songsOnly.size >= minPreferredCount) songsOnly else this
+    val clean = pool.filter { isCleanSquareArtworkUrl(it.thumbnailUrl) }
+    val other = pool.filterNot { isCleanSquareArtworkUrl(it.thumbnailUrl) }
+    return clean + other
+}
+
 private val YT_THUMB_NAME_REGEX = Regex("/(default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\\.([a-zA-Z0-9]+)")
 private val YT_UPGRADED_RENDITIONS = setOf("sddefault", "hq720", "maxresdefault")
 

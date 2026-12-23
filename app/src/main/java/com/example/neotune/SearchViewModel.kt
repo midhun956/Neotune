@@ -209,9 +209,15 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private val removingDownloads = mutableSetOf<String>()
     private val downloadSemaphore = kotlinx.coroutines.sync.Semaphore(3)
 
-    // --- Recently Played ---
+    // --- Recently Played & Play Counts ---
     private val _recentlyPlayed = mutableStateOf<List<SongResult>>(emptyList())
     val recentlyPlayed: State<List<SongResult>> = _recentlyPlayed
+    private val _playCounts = mutableStateOf<Map<String, Int>>(emptyMap())
+    val playCounts: State<Map<String, Int>> = _playCounts
+
+    // --- Recent Search Queries ---
+    private val _recentSearches = mutableStateOf<List<String>>(emptyList())
+    val recentSearches: State<List<String>> = _recentSearches
 
     // --- Home Feed Repository & State ---
     val chartCountry = mutableStateOf(LocalStorage.loadChartCountry(ctx))
@@ -234,7 +240,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private val stopObservingLibrary = LocalStorage.observePlaybackLibrary(ctx,
+    private val stopObservingLibrary = LocalStorage.observePlaybackLibrary(
+        context = ctx,
         onRecentChanged = ::readRecentTracks,
         onLikesChanged = {
             viewModelScope.launch {
@@ -244,12 +251,20 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 _likedSongs.value = updated
                 homeFeedRepository.updateHistory(_recentlyPlayed.value, updated, viewModelScope)
             }
-        }
+        },
+        onPlayCountsChanged = {
+            viewModelScope.launch {
+                val counts = withContext(Dispatchers.IO) {
+                    LocalStorage.loadPlayCounts(ctx)
+                }
+                _playCounts.value = counts
+            }
+        },
     )
 
     init {
         viewModelScope.launch {
-            val (npStyle, themeStyle, accent, cacheLimit, recent, liked, lastPlayCountry) = withContext(Dispatchers.IO) {
+            val config = withContext(Dispatchers.IO) {
                 StartupConfig(
                     npStyle = LocalStorage.loadNPBackgroundStyle(ctx),
                     themeStyle = LocalStorage.loadAppThemeStyle(ctx),
@@ -258,23 +273,27 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     recent = LocalStorage.loadRecentlyPlayed(ctx),
                     liked = LocalStorage.loadLikedSongs(ctx),
                     lastPlayCountry = LocalStorage.loadLastPlayCountry(ctx),
+                    playCounts = LocalStorage.loadPlayCounts(ctx),
+                    recentSearches = LocalStorage.loadRecentSearches(ctx),
                 )
             }
-            nowPlayingBackgroundStyle.value = npStyle
-            appThemeStyle.value = themeStyle
-            amoledAccentColor.value = accent
-            cacheStorageLimit.value = cacheLimit
-            _recentlyPlayed.value = recent
-            _likedSongs.value = liked
+            nowPlayingBackgroundStyle.value = config.npStyle
+            appThemeStyle.value = config.themeStyle
+            amoledAccentColor.value = config.accent
+            cacheStorageLimit.value = config.cacheLimit
+            _recentlyPlayed.value = config.recent
+            _likedSongs.value = config.liked
+            _playCounts.value = config.playCounts
+            _recentSearches.value = config.recentSearches
 
             val currentCountry = chartCountry.value
             homeFeedRepository.loadHome(
                 scope = viewModelScope,
                 country = currentCountry,
-                recentHistory = recent,
-                likedSongs = liked,
+                recentHistory = config.recent,
+                likedSongs = config.liked,
                 forceRefresh = false,
-                preferCountryQuickPicks = lastPlayCountry != null && lastPlayCountry != currentCountry,
+                preferCountryQuickPicks = config.lastPlayCountry != null && config.lastPlayCountry != currentCountry,
             )
 
             val playlists = withContext(Dispatchers.IO) {
@@ -294,6 +313,8 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         val recent: List<SongResult>,
         val liked: List<SongResult>,
         val lastPlayCountry: String?,
+        val playCounts: Map<String, Int>,
+        val recentSearches: List<String>,
     )
 
     fun setNowPlayingBackgroundStyle(style: String) {
@@ -333,6 +354,7 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         _error.value = null
         _isLoading.value = query.isNotEmpty()
         if (query.isEmpty()) return
+        if (!debounce) recordRecentSearch(query)
         searchJob = viewModelScope.launch {
             try {
                 if (debounce) delay(300L)
@@ -349,6 +371,32 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 if (coroutineContext[Job]?.isActive == true) _isLoading.value = false
             }
+        }
+    }
+
+    fun recordRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        val updated = (listOf(trimmed) + _recentSearches.value.filterNot { it.equals(trimmed, ignoreCase = true) }).take(12)
+        if (updated == _recentSearches.value) return
+        _recentSearches.value = updated
+        viewModelScope.launch(Dispatchers.IO) {
+            LocalStorage.saveRecentSearches(ctx, updated)
+        }
+    }
+
+    fun removeRecentSearch(query: String) {
+        val updated = _recentSearches.value.filterNot { it.equals(query, ignoreCase = true) }
+        _recentSearches.value = updated
+        viewModelScope.launch(Dispatchers.IO) {
+            LocalStorage.saveRecentSearches(ctx, updated)
+        }
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
+        viewModelScope.launch(Dispatchers.IO) {
+            LocalStorage.saveRecentSearches(ctx, emptyList())
         }
     }
 
@@ -560,6 +608,22 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             songs = songs.map { it.toSong(QueueTier.CONTEXT) },
             startIndex = startIndex,
             source = QueueSource(playlistName, PlaybackSourceType.BROWSE),
+        )
+    }
+
+    fun playCollection(
+        title: String,
+        songs: List<SongResult>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+    ) {
+        if (songs.isEmpty()) return
+        val listToPlay = if (shuffle) songs.shuffled() else songs
+        val safeStart = if (shuffle) 0 else startIndex.coerceIn(0, listToPlay.lastIndex)
+        mediaController?.controllerPlaySongs(
+            songs = listToPlay.map { it.toSong(QueueTier.CONTEXT) },
+            startIndex = safeStart,
+            source = QueueSource(title, PlaybackSourceType.BROWSE),
         )
     }
 

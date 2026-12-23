@@ -44,7 +44,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,8 +54,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -73,8 +77,11 @@ import com.example.neotune.data.model.CARD_ART_PX
 import com.example.neotune.data.model.HEADER_ART_PX
 import com.example.neotune.data.model.ROW_ART_PX
 import com.example.neotune.data.model.artworkAt
+import com.example.neotune.ui.components.FloatingDetailTopBar
 import com.example.neotune.ui.components.LocalDockClearance
+import com.example.neotune.ui.components.LocalReduceMotion
 import com.example.neotune.ui.components.NeotuneHaptics
+import com.example.neotune.ui.components.mochyPressScale
 
 @Composable
 fun ArtistDetailScreen(
@@ -119,11 +126,22 @@ fun ArtistDetailScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center,
+                    .background(MaterialTheme.colorScheme.background),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .align(Alignment.TopStart)
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f), CircleShape),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Icon(
                         imageVector = Icons.Default.Person,
                         contentDescription = null,
@@ -158,6 +176,10 @@ fun ArtistDetailScreen(
         }
         else -> {
             val details = artistDetails!!
+            val reduceMotion = LocalReduceMotion.current
+            val scrolled by remember {
+                derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 260 }
+            }
             val heroArtRequest = remember(details.thumbnailUrl, context) {
                 details.thumbnailUrl.artworkAt(HEADER_ART_PX)?.let { url ->
                     ImageRequest.Builder(context)
@@ -172,22 +194,36 @@ fun ArtistDetailScreen(
                 if (showAllSongs || details.topSongs.size <= 5) details.topSongs else details.topSongs.take(5)
             }
 
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
             ) {
-                // Hero Header
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                // Full-bleed Hero Header extending smoothly under the status bar
                 item(key = "artist_hero", contentType = "artist_hero") {
                     val bgColor = MaterialTheme.colorScheme.background
-                    Box(modifier = Modifier.fillMaxWidth().height(320.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(360.dp)
+                            .clipToBounds(),
+                    ) {
                         if (heroArtRequest != null) {
                             AsyncImage(
                                 model = heroArtRequest,
                                 contentDescription = details.name,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        if (!reduceMotion && listState.firstVisibleItemIndex == 0) {
+                                            translationY = listState.firstVisibleItemScrollOffset * 0.35f
+                                        }
+                                    },
                             )
                         } else {
                             Box(
@@ -205,39 +241,25 @@ fun ArtistDetailScreen(
                             }
                         }
 
-                        // Proportional gradient scrim fading seamlessly into background
+                        // Gradient scrim readable in both light and dark themes
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        0.0f to Color.Black.copy(alpha = 0.25f),
-                                        0.45f to Color.Transparent,
-                                        0.75f to bgColor.copy(alpha = 0.65f),
+                                        0.0f to Color.Black.copy(alpha = 0.36f),
+                                        0.32f to Color.Transparent,
+                                        0.58f to bgColor.copy(alpha = 0.56f),
+                                        0.84f to bgColor.copy(alpha = 0.92f),
                                         1.0f to bgColor,
-                                    )
-                                )
+                                    ),
+                                ),
                         )
-
-                        IconButton(
-                            onClick = onBack,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .statusBarsPadding()
-                                .padding(12.dp)
-                                .background(Color.Black.copy(alpha = 0.45f), CircleShape),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Back",
-                                tint = Color.White,
-                            )
-                        }
 
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
                         ) {
                             Text(
                                 text = details.name,
@@ -272,24 +294,34 @@ fun ArtistDetailScreen(
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            val playInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = {
                                     NeotuneHaptics.playClick(view)
                                     viewModel.playArtistSongs(details, startIndex = 0, shuffle = false)
                                 },
-                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(50),
+                                interactionSource = playInteraction,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .mochyPressScale(playInteraction, 0.95f),
                                 contentPadding = PaddingValues(vertical = 12.dp),
                             ) {
                                 Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Play", fontWeight = FontWeight.SemiBold)
                             }
+                            val shuffleInteraction = remember { MutableInteractionSource() }
                             FilledTonalButton(
                                 onClick = {
                                     NeotuneHaptics.playClick(view)
                                     viewModel.playArtistSongs(details, startIndex = 0, shuffle = true)
                                 },
-                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(50),
+                                interactionSource = shuffleInteraction,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .mochyPressScale(shuffleInteraction, 0.95f),
                                 contentPadding = PaddingValues(vertical = 12.dp),
                             ) {
                                 Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(20.dp))
@@ -410,6 +442,14 @@ fun ArtistDetailScreen(
                 item(key = "artist_clearance", contentType = "clearance") {
                     Spacer(modifier = Modifier.height(24.dp + LocalDockClearance.current.value))
                 }
+            }
+
+            FloatingDetailTopBar(
+                title = details.name,
+                scrolled = scrolled,
+                onBack = onBack,
+                forceLightIcons = true,
+            )
             }
         }
     }

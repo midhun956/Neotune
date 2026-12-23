@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -73,8 +75,11 @@ import com.example.neotune.SongResult
 import com.example.neotune.data.model.HEADER_ART_PX
 import com.example.neotune.data.model.artworkAt
 import com.example.neotune.data.model.durationMillis
+import com.example.neotune.ui.components.FloatingDetailTopBar
 import com.example.neotune.ui.components.LocalDockClearance
 import com.example.neotune.ui.components.NeotuneHaptics
+import com.example.neotune.ui.components.mochyPressScale
+import com.example.neotune.ui.components.rememberArtworkAccentColor
 
 @Composable
 fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
@@ -83,49 +88,26 @@ fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
     val selectedSong by viewModel.selectedSong
     val downloadedSongs by viewModel.downloadedSongs
     val listState = rememberLazyListState()
-    val showTopTitle by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    val scrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 140 }
+    }
     var optionsSong by remember { mutableStateOf<SongResult?>(null) }
     var descriptionExpanded by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val view = LocalView.current
+    val bgColor = MaterialTheme.colorScheme.background
+    val isLight = bgColor.luminance() > 0.5f
+    val accentColor by rememberArtworkAccentColor(
+        url = albumDetails?.thumbnailUrl,
+        fallback = MaterialTheme.colorScheme.primaryContainer,
+    )
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(bgColor),
     ) {
-        // Lightweight sticky top bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                )
-            }
-            AnimatedVisibility(
-                visible = showTopTitle && albumDetails != null,
-                enter = fadeIn(),
-                exit = fadeOut(),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    text = albumDetails?.title.orEmpty(),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(end = 12.dp),
-                )
-            }
-        }
-
         when {
             isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -201,20 +183,20 @@ fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                                 .fillMaxWidth()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f),
-                                            MaterialTheme.colorScheme.background,
-                                        )
-                                    )
+                                        0.0f to accentColor.copy(alpha = if (isLight) 0.42f else 0.56f),
+                                        0.55f to accentColor.copy(alpha = if (isLight) 0.14f else 0.22f),
+                                        1.0f to bgColor,
+                                    ),
                                 )
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                                .statusBarsPadding()
+                                .padding(start = 20.dp, end = 20.dp, top = 60.dp, bottom = 14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(204.dp)
-                                    .shadow(16.dp, RoundedCornerShape(16.dp))
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .size(212.dp)
+                                    .shadow(20.dp, RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(18.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -273,24 +255,34 @@ fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
+                                    val playInteraction = remember { MutableInteractionSource() }
                                     Button(
                                         onClick = {
                                             NeotuneHaptics.playClick(view)
                                             viewModel.playAlbumSong(details, 0)
                                         },
-                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(50),
+                                        interactionSource = playInteraction,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .mochyPressScale(playInteraction, 0.95f),
                                         contentPadding = PaddingValues(vertical = 12.dp),
                                     ) {
                                         Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text("Play", fontWeight = FontWeight.SemiBold)
                                     }
+                                    val shuffleInteraction = remember { MutableInteractionSource() }
                                     FilledTonalButton(
                                         onClick = {
                                             NeotuneHaptics.playClick(view)
                                             viewModel.playAlbumShuffled(details)
                                         },
-                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(50),
+                                        interactionSource = shuffleInteraction,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .mochyPressScale(shuffleInteraction, 0.95f),
                                         contentPadding = PaddingValues(vertical = 12.dp),
                                     ) {
                                         Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(20.dp))
@@ -360,6 +352,12 @@ fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                 }
             }
         }
+
+        FloatingDetailTopBar(
+            title = albumDetails?.title.orEmpty(),
+            scrolled = scrolled && albumDetails != null,
+            onBack = onBack,
+        )
     }
 
     optionsSong?.let { song ->

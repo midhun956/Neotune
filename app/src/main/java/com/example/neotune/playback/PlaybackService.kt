@@ -609,6 +609,7 @@ class PlaybackService : MediaSessionService() {
             current.removeAll { it.videoId == song.videoId }
             current.add(0, song.toSongResult())
             LocalStorage.saveRecentlyPlayed(this@PlaybackService, current.take(50))
+            LocalStorage.incrementPlayCount(this@PlaybackService, song.videoId)
         }
     }
 

@@ -32,6 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import com.example.neotune.data.model.CARD_ART_PX
 import com.example.neotune.data.model.ROW_ART_PX
+import com.example.neotune.ui.components.DownloadsGradientCover
+import com.example.neotune.ui.components.LikedSongsGradientCover
+import com.example.neotune.ui.components.mochyPressScale
 import com.example.neotune.ui.utils.ArtworkImage
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
@@ -227,82 +230,79 @@ fun PlaylistCard(
         onClick: () -> Unit,
         onLongClick: (() -> Unit)? = null
 ) {
-        Card(
+        val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val isDownloads = playlist.name.equals("Downloads", ignoreCase = true) && !playlist.isUserCreated && playlist.icon != null
+        Column(
                 modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .mochyPressScale(interactionSource, 0.96f)
                         .combinedClickable(
+                                interactionSource = interactionSource,
+                                indication = null,
                                 onClick = onClick,
                                 onLongClick = onLongClick
                         ),
-                colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                )
         ) {
-                Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween
+                Box(
+                        modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
-                        // Top Cover Image / Grid
-                        Box(
-                                modifier = Modifier
-                                        .fillMaxWidth()
-                                        .aspectRatio(1.25f)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                                if (playlist.icon != null) {
-                                        // Liked Songs or fallback icon card
-                                        Box(
-                                                modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .background(
-                                                                Brush.verticalGradient(
-                                                                        colors = listOf(
-                                                                                MaterialTheme.colorScheme.primaryContainer,
-                                                                                MaterialTheme.colorScheme.secondaryContainer
-                                                                        )
+                        when {
+                                playlist.isLiked -> LikedSongsGradientCover(
+                                        modifier = Modifier.fillMaxSize(),
+                                        iconSize = 44.dp,
+                                )
+                                isDownloads -> DownloadsGradientCover(
+                                        modifier = Modifier.fillMaxSize(),
+                                        iconSize = 40.dp,
+                                )
+                                playlist.icon != null -> Box(
+                                        modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(
+                                                        Brush.linearGradient(
+                                                                colors = listOf(
+                                                                        MaterialTheme.colorScheme.primaryContainer,
+                                                                        MaterialTheme.colorScheme.secondaryContainer,
                                                                 )
-                                                        ),
-                                                contentAlignment = Alignment.Center
-                                        ) {
-                                                Icon(
-                                                        imageVector = playlist.icon,
-                                                        contentDescription = playlist.name,
-                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                        modifier = Modifier.size(44.dp)
-                                                )
-                                        }
-                                } else {
-                                        // 2x2 cover collage
-                                        LibraryPlaylistCover(songs = songs)
+                                                        )
+                                                ),
+                                        contentAlignment = Alignment.Center,
+                                ) {
+                                        Icon(
+                                                imageVector = playlist.icon,
+                                                contentDescription = playlist.name,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(44.dp),
+                                        )
                                 }
+                                else -> LibraryPlaylistCover(songs = songs)
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // Title
-                        Text(
-                                text = playlist.name,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                        )
-
-                        // Track count
-                        Text(
-                                text = "${playlist.songCount} song${if (playlist.songCount != 1) "s" else ""}",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                ),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
-                        )
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                )
+
+                Text(
+                        text = "${playlist.songCount} song${if (playlist.songCount != 1) "s" else ""}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 1.dp),
+                )
         }
 }
 

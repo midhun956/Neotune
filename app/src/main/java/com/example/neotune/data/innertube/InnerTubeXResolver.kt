@@ -153,7 +153,7 @@ object InnerTubeXResolver {
     }
 
     private val http = HttpClient(OkHttp) {
-        engine { preconfigured = Http.client }
+        engine { preconfigured = Http.client.newBuilder().addInterceptor(PlayabilityLog.interceptor).build() }
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true })
         }
@@ -238,6 +238,7 @@ object InnerTubeXResolver {
         requireM4a: Boolean = false,
         uploaded: Boolean = false,
         premium: Boolean = false,
+        client: String? = null,
     ): Extracted? {
         innerTube.cookie = null
         innerTube.visitorData = Innertube.ensureVisitorData()
@@ -246,7 +247,10 @@ object InnerTubeXResolver {
         val premiumOpus = premium && !requireM4a && maxKbps >= PREMIUM_OPUS_KBPS
         val stream = extractor.extract(
             videoId = videoId,
-            hints = ContentHints(isUploaded = true.takeIf { uploaded })
+            hints = ContentHints(
+                isUploaded = true.takeIf { uploaded },
+                playbackClientOverrideId = client,
+            )
                 .withPremium(premiumOpus)
                 .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
             excludedClients = excludedFor(videoId) + skipClients,
@@ -302,6 +306,9 @@ object InnerTubeXResolver {
      * the request budget goes on `LOGIN_REQUIRED`s. Saying so drops them, puts
      * the signed-in clients first and retries a refused one with a fresh PoToken.
      *
+     * [client] names one client explicitly past InnerTubeX's default video
+     * eligibility rules (see [VISIONOS_CLIENT]).
+     *
      * @param skipClients profiles refused for this picture already.
      * @return null when InnerTubeX found no video-only stream, which for a
      *   catalogue track (a still image as its "video") is the normal answer.
@@ -314,6 +321,7 @@ object InnerTubeXResolver {
         maxHeight: Int,
         skipClients: Set<String> = emptySet(),
         ageRestricted: Boolean = false,
+        client: String? = null,
     ): VideoStream? {
         innerTube.cookie = null
         innerTube.visitorData = Innertube.ensureVisitorData()
@@ -324,6 +332,7 @@ object InnerTubeXResolver {
                 isAgeRestricted = true.takeIf { ageRestricted },
                 wantVideo = true,
                 maxVideoHeight = maxHeight,
+                playbackClientOverrideId = client,
             ).withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
             excludedClients = excludedFor(videoId) + skipClients,
             audioQuality = AudioQuality.LOW,
@@ -410,12 +419,19 @@ object InnerTubeXResolver {
         return entries.keys.toSet()
     }
 
+    /**
+     * Allowlisted Faraday registry URL accepted by InnerTubeX v0.14.0's
+     * RemotePlayerConfigStore.validatedSourceUrlOrNull(). The older
+     * ZemerTeam/zemer-cipher URL was silently rejected.
+     */
     private const val PLAYER_CONFIG_URL =
-        "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
+        "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json"
     private const val LOW_KBPS = 64
     /** Itag 774, Premium's Opus rung. */
     private const val PREMIUM_OPUS_KBPS = 256
     private const val EXCLUDE_MS = 10 * 60 * 1000L
+    /** Anonymous visionOS client asked explicitly as a hedge and fallback. */
+    const val VISIONOS_CLIENT = "VISIONOS_0_1"
     private const val MAX_REMEMBERED = 64
     /** Off the cold-start & initial-scroll path; avoids cipher/WebView work during launch. */
     private const val WARM_DELAY_MS = 6_000L

@@ -426,9 +426,13 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
         ) {
         Column(modifier = Modifier.fillMaxSize().background(surfaceColor)) {
+            val isEdgeToEdgeScreen = isHomeFeed ||
+                showArtistDetail ||
+                showAlbumDetail ||
+                (selectedTab == 1 && (showPlaylistDetail || showLikedSongs || showDownloads))
             val contentInsetsModifier = when {
                 !showTabs -> Modifier.statusBarsPadding().navigationBarsPadding().imePadding()
-                isHomeFeed -> Modifier
+                isEdgeToEdgeScreen -> Modifier
                 else -> Modifier.statusBarsPadding()
             }
             Box(
@@ -566,6 +570,9 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                                     onSearchClick = onHomeSearchClick,
                                     onSettingsClick = onHomeSettingsClick,
                                     artworkMotion = !showSheet,
+                                    likedSongs = viewModel.likedSongs.value,
+                                    playlists = viewModel.playlists.value,
+                                    playCounts = viewModel.playCounts.value,
                                 )
                             }
                             2 -> YouTubeMusicSearchScreen(

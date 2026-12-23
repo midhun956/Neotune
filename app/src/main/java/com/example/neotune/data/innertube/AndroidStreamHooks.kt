@@ -57,6 +57,12 @@ object AndroidStreamHooks {
             initialized = true
         }
         val app = context.applicationContext
+        val networkPrefs = app.getSharedPreferences("youtube_network", Context.MODE_PRIVATE)
+        com.example.neotune.data.YouTubeAddressFamily.install(object : com.example.neotune.data.YouTubeAddressFamily.Store {
+            override fun read(): String? = networkPrefs.getString("ipv4_networks", null)
+            override fun write(value: String) = networkPrefs.edit().putString("ipv4_networks", value).apply()
+        })
+        AndroidNetworkKey.install(app)
         val prefs = app.getSharedPreferences("innertubex_player_config", Context.MODE_PRIVATE)
         val webViewSupported by lazy { runCatching { CookieManager.getInstance() }.isSuccess }
         val poTokens = PoTokenGenerator(

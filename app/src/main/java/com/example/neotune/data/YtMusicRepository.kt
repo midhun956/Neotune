@@ -19,6 +19,7 @@ import com.example.neotune.data.model.Song
 import com.example.neotune.data.model.WatchTarget
 import com.example.neotune.data.model.isExactArtistMatch
 import com.example.neotune.data.model.normalizedArtistName
+import com.example.neotune.data.model.preferSongsOverVideos
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -55,18 +56,28 @@ object YtMusicRepository {
         val charts = InnertubeParser.parseTwoRowItemsDeep(Innertube.charts(country))
             .filter { it.browseId?.startsWith("VL") == true }
             .distinctBy { it.browseId }
-        val featured = charts.firstOrNull { it.title.startsWith("Trending", ignoreCase = true) }
-            ?: charts.firstOrNull { it.title.startsWith("Daily Top", ignoreCase = true) }
-            ?: charts.firstOrNull { it.title.startsWith("Weekly Top", ignoreCase = true) }
-            ?: charts.firstOrNull { it.title.contains("Top", ignoreCase = true) && !it.title.contains("Live", ignoreCase = true) }
+        val audioCharts = charts.filterNot {
+            it.title.contains("video", ignoreCase = true) ||
+                it.title.contains("live", ignoreCase = true)
+        }
+        val chartPool = audioCharts.ifEmpty { charts }
+        val featured = chartPool.firstOrNull {
+            it.title.contains("Top Songs", ignoreCase = true) ||
+                it.title.startsWith("Daily Top Music", ignoreCase = true)
+        }
+            ?: chartPool.firstOrNull { it.title.startsWith("Daily Top", ignoreCase = true) }
+            ?: chartPool.firstOrNull { it.title.startsWith("Weekly Top", ignoreCase = true) }
+            ?: chartPool.firstOrNull { it.title.startsWith("Trending", ignoreCase = true) }
+            ?: chartPool.firstOrNull { it.title.contains("Top", ignoreCase = true) }
             ?: error("No regional chart available")
-        val songs = browseSongs(
+        val rawSongs = browseSongs(
             browseId = requireNotNull(featured.browseId),
             region = region,
             useVisitorData = false,
         ).getOrThrow().songs.distinctBy { it.videoId }
+        val songs = rawSongs.preferSongsOverVideos(minPreferredCount = 6)
         check(songs.isNotEmpty()) { "Regional chart has no playable tracks" }
-        val otherCharts = charts.filter {
+        val otherCharts = audioCharts.filter {
             it.browseId != featured.browseId && !it.title.startsWith("Trending", ignoreCase = true)
         }
         RegionalCharts(songs, otherCharts)
@@ -153,7 +164,8 @@ object YtMusicRepository {
 
     suspend fun radio(videoId: String, preferVideo: Boolean = false, region: String? = Innertube.currentRegion): Result<List<Song>> =
         call("radio:$videoId:$preferVideo") {
-            InnertubeParser.parseWatchQueue(Innertube.next(videoId, region), preferVideo = preferVideo)
+            val queue = InnertubeParser.parseWatchQueue(Innertube.next(videoId, region), preferVideo = preferVideo)
+            if (preferVideo) queue else queue.preferSongsOverVideos()
         }
 
     suspend fun watchQueue(target: WatchTarget): Result<List<Song>> = call("watch:${target.playlistId}") {
@@ -319,7 +331,8 @@ object YtMusicRepository {
             }
             val fullSongs = fullSongsDeferred.await()
             val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
+            val resolvedSongs = (if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs)
+                .preferSongsOverVideos(minPreferredCount = 3)
             page.copy(songs = resolvedSongs, sections = fullShelves)
         }
     }

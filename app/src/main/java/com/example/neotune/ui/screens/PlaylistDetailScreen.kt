@@ -92,176 +92,105 @@ fun PlaylistDetailScreen(
 
     val currentSongState = viewModel.selectedSong
     val isCurrentPlaylistPlaying = currentSongState.value != null && songs.any { it.videoId == currentSongState.value?.videoId }
+    val listState = rememberLazyListState()
+    val scrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 140 }
+    }
+    val accentColor by com.example.neotune.ui.components.rememberArtworkAccentColor(
+        url = songs.firstOrNull()?.thumbnailUrl,
+        fallback = MaterialTheme.colorScheme.primaryContainer,
+    )
+    val subtitle = remember(songs) {
+        val count = "${songs.size} song${if (songs.size != 1) "s" else ""}"
+        val duration = formatTotalDuration(songs)
+        if (songs.isNotEmpty() && duration.isNotEmpty()) "$count • $duration" else count
+    }
 
-    Column(
-            modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // --- Static Header ---
-        Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground)
-            }
-            if (isSearchActive) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search in playlist") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
-            }
-            IconButton(onClick = {
-                isSearchActive = !isSearchActive
-                if (!isSearchActive) searchQuery = ""
-            }) {
-                Icon(Icons.Filled.Search, contentDescription = "Search", tint = MaterialTheme.colorScheme.onBackground)
-            }
-        }
-
-        // --- Scrollable content ---
+        // --- Scrollable content with full-bleed Palette-tinted header ---
         LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 20.dp + LocalDockClearance.current.value)
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp + LocalDockClearance.current.value),
         ) {
-            // 1. Playlist Cover Grid
-            item {
-                Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
-                ) {
-                    PlaylistCover(
+            item(key = "playlist_hero") {
+                com.example.neotune.ui.components.CollectionHeroHeader(
+                    accentColor = accentColor,
+                    title = playlistName,
+                    subtitle = subtitle,
+                    isPlayingCollection = isCurrentPlaylistPlaying && isPlaying,
+                    playEnabled = songs.isNotEmpty(),
+                    onPlayClick = {
+                        if (songs.isNotEmpty()) {
+                            if (isCurrentPlaylistPlaying) {
+                                onPlayPauseToggle()
+                            } else {
+                                viewModel.playPlaylist(playlistName, shuffle = false)
+                            }
+                        } else {
+                            Toast.makeText(context, "Playlist is empty!", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onShuffleClick = {
+                        if (songs.isNotEmpty()) {
+                            viewModel.playPlaylist(playlistName, shuffle = true)
+                        } else {
+                            Toast.makeText(context, "Playlist is empty!", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    cover = {
+                        PlaylistCover(
                             songs = songs,
-                            modifier = Modifier.size(260.dp),
-                            onEditClick = { showRenameDialog = true }
-                    )
-                }
-            }
-
-            // 2. Title & Metadata
-            item {
-                Column(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                            text = playlistName,
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                    )
-                    Text(
-                            text = "${songs.size} song${if (songs.size != 1) "s" else ""} • ${formatTotalDuration(songs)}",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                            )
-                    )
-                }
-            }
-
-            // 3. Playback Controls Row (Shuffle, Play/Pause, More)
-            item {
-                Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Shuffle button
-                    IconButton(
-                            onClick = {
-                                if (songs.isNotEmpty()) {
-                                    viewModel.playPlaylist(playlistName, shuffle = true)
-                                } else {
-                                    Toast.makeText(context, "Playlist is empty!", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                    ) {
-                        Icon(
-                                imageVector = Icons.Filled.Shuffle,
-                                contentDescription = "Shuffle",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            onEditClick = { showRenameDialog = true },
                         )
-                    }
-
-                    Spacer(modifier = Modifier.width(32.dp))
-
-                    // Play/Pause button
-                    IconButton(
-                            onClick = {
-                                if (songs.isNotEmpty()) {
-                                    if (isCurrentPlaylistPlaying) {
-                                        onPlayPauseToggle()
-                                    } else {
-                                        viewModel.playPlaylist(playlistName, shuffle = false)
-                                    }
-                                } else {
-                                    Toast.makeText(context, "Playlist is empty!", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier
-                                    .size(76.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    ) {
-                        Icon(
-                                imageVector = if (isCurrentPlaylistPlaying && isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                contentDescription = if (isCurrentPlaylistPlaying && isPlaying) "Pause" else "Play",
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(36.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(32.dp))
-
-                    // 3 dots button
-                    IconButton(
+                    },
+                    extraActions = {
+                        IconButton(
                             onClick = { showMoreSheet = true },
                             modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                    ) {
-                        Icon(
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f)),
+                        ) {
+                            Icon(
                                 imageVector = Icons.Filled.MoreVert,
                                 contentDescription = "More options",
                                 tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    },
+                )
             }
 
-            // 4. Custom Order Header Row
-            item {
+            // Custom Order Header Row
+            item(key = "playlist_order_header") {
                 Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                            text = "Custom order",
-                            style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                        text = if (isLocked) "Custom order" else "Drag handles to reorder",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        ),
                     )
                     IconButton(
-                            enabled = !isSearchActive && songs.size > 1,
-                            onClick = { isLocked = !isLocked },
-                            modifier = Modifier.size(32.dp)
+                        enabled = !isSearchActive && songs.size > 1,
+                        onClick = { isLocked = !isLocked },
+                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
-                                imageVector = if (isLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                                contentDescription = if (isLocked) "Unlock to rearrange" else "Lock order",
-                                tint = if (isLocked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f) else MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                            imageVector = if (isLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            contentDescription = if (isLocked) "Unlock to rearrange" else "Lock order",
+                            tint = if (isLocked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f) else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -334,6 +263,58 @@ fun PlaylistDetailScreen(
                 }
             }
         }
+
+        com.example.neotune.ui.components.FloatingDetailTopBar(
+            title = playlistName,
+            scrolled = scrolled || isSearchActive,
+            onBack = {
+                if (isSearchActive) {
+                    isSearchActive = false
+                    searchQuery = ""
+                } else {
+                    onBack()
+                }
+            },
+            centerContent = if (isSearchActive) {
+                {
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search in playlist") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(50),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    )
+                }
+            } else null,
+            trailingContent = {
+                IconButton(
+                    onClick = {
+                        isSearchActive = !isSearchActive
+                        if (!isSearchActive) searchQuery = ""
+                    },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (scrolled || isSearchActive) Color.Transparent
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.36f),
+                        ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = "Search playlist",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+            },
+        )
     }
 
     // --- Options Modal Bottom Sheet ---

@@ -69,20 +69,21 @@ jobs:
       - name: Prepare signing keystore
         id: signing
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
             KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH" || { echo "::error::Decoded keystore is empty!"; exit 1; }
             echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
             echo "use_release_signing=true" >> "$GITHUB_OUTPUT"
             echo "Configured release signing from repository secrets."
           else
             echo "use_release_signing=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Release signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are not configured. Falling back to debug signing so the APK remains installable; add those secrets to enable seamless in-place updates across releases."
+            echo "::warning::Release signing secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD) are not configured. Falling back to debug signing so the APK remains installable."
           fi
 
       - name: Run unit tests
@@ -91,9 +92,9 @@ jobs:
       - name: Build release APKs
         env:
           RELEASE_STORE_FILE: ${{ steps.signing.outputs.keystore_path }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           USE_DEBUG_SIGNING_FALLBACK: ${{ steps.signing.outputs.use_release_signing == 'false' && 'true' || 'false' }}
         run: |
           if [ "$USE_DEBUG_SIGNING_FALLBACK" = "true" ]; then

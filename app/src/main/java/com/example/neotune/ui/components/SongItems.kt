@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.CheckCircle
@@ -211,7 +212,8 @@ fun SongRowItem(
         onSongClick: (SongResult) -> Unit,
         viewModel: SearchViewModel,
         onViewArtist: (() -> Unit)? = null,
-        onViewAlbum: (() -> Unit)? = null
+        onViewAlbum: (() -> Unit)? = null,
+        showMoreButton: Boolean = false,
 ) {
         var showOptionsSheet by remember { mutableStateOf(false) }
         val view = LocalView.current
@@ -220,6 +222,7 @@ fun SongRowItem(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
                         Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .combinedClickable(
                                         onClick = {
                                             onSongClick(song)
@@ -229,7 +232,7 @@ fun SongRowItem(
                                             showOptionsSheet = true
                                         }
                                 )
-                                .padding(vertical = 8.dp)
+                                .padding(horizontal = 4.dp, vertical = 8.dp)
         ) {
                 if (song.thumbnailUrl != null) {
                         ArtworkImage(
@@ -238,8 +241,8 @@ fun SongRowItem(
                                 contentDescription = song.title,
                                 contentScale = ContentScale.Crop,
                                 modifier =
-                                        Modifier.size(56.dp)
-                                                .clip(RoundedCornerShape(4.dp))
+                                        Modifier.size(54.dp)
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .background(
                                                         MaterialTheme.colorScheme.surfaceVariant
                                                 )
@@ -247,8 +250,8 @@ fun SongRowItem(
                 } else {
                         Box(
                                 modifier =
-                                        Modifier.size(56.dp)
-                                                .clip(RoundedCornerShape(4.dp))
+                                        Modifier.size(54.dp)
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .background(
                                                         MaterialTheme.colorScheme.surfaceVariant
                                                 ),
@@ -261,13 +264,13 @@ fun SongRowItem(
                                 )
                         }
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                         Text(
                                 song.title,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyLarge
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
                         )
                         Text(
                                 song.artist ?: "Unknown Artist",
@@ -302,8 +305,25 @@ fun SongRowItem(
                                 song.duration,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp)
                         )
+                }
+
+                if (showMoreButton) {
+                        IconButton(
+                                onClick = {
+                                        NeotuneHaptics.playTick(view)
+                                        showOptionsSheet = true
+                                },
+                                modifier = Modifier.size(36.dp),
+                        ) {
+                                Icon(
+                                        imageVector = androidx.compose.material.icons.Icons.Default.MoreVert,
+                                        contentDescription = "Song options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                )
+                        }
                 }
         }
 
