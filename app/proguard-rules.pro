@@ -1,6 +1,6 @@
 # Adapted from BitChord v1.10.1 (app/proguard-rules.pro), GPL-3.0-or-later.
-# R8 optimization is enabled for release speed and smaller dex/APK footprint.
--dontobfuscate
+# R8 optimization and obfuscation are enabled for release speed and smaller dex/APK footprint.
+# The mapping file is archived as a workflow artifact on every release for stack-trace decoding.
 -keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,Exceptions,*Annotation*
 
 # ---- Logging ------------------------------------------------------------------

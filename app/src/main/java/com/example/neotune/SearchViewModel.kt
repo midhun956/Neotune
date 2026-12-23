@@ -249,33 +249,23 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         viewModelScope.launch {
-            val (npStyle, themeStyle, accent, cacheLimit) = withContext(Dispatchers.IO) {
-                listOf(
-                    LocalStorage.loadNPBackgroundStyle(ctx),
-                    LocalStorage.loadAppThemeStyle(ctx),
-                    LocalStorage.loadAmoledAccent(ctx),
-                    LocalStorage.loadCacheLimit(ctx),
+            val (npStyle, themeStyle, accent, cacheLimit, recent, liked, lastPlayCountry) = withContext(Dispatchers.IO) {
+                StartupConfig(
+                    npStyle = LocalStorage.loadNPBackgroundStyle(ctx),
+                    themeStyle = LocalStorage.loadAppThemeStyle(ctx),
+                    accent = LocalStorage.loadAmoledAccent(ctx),
+                    cacheLimit = LocalStorage.loadCacheLimit(ctx),
+                    recent = LocalStorage.loadRecentlyPlayed(ctx),
+                    liked = LocalStorage.loadLikedSongs(ctx),
+                    lastPlayCountry = LocalStorage.loadLastPlayCountry(ctx),
                 )
             }
             nowPlayingBackgroundStyle.value = npStyle
             appThemeStyle.value = themeStyle
             amoledAccentColor.value = accent
             cacheStorageLimit.value = cacheLimit
-
-            val (recent, liked, playlists) = withContext(Dispatchers.IO) {
-                Triple(
-                    LocalStorage.loadRecentlyPlayed(ctx),
-                    LocalStorage.loadLikedSongs(ctx),
-                    LocalStorage.loadPlaylists(ctx),
-                )
-            }
-            val lastPlayCountry = withContext(Dispatchers.IO) {
-                LocalStorage.loadLastPlayCountry(ctx)
-            }
             _recentlyPlayed.value = recent
             _likedSongs.value = liked
-            _playlists.value = playlists
-            updatePlaylistSongCounts()
 
             val currentCountry = chartCountry.value
             homeFeedRepository.loadHome(
@@ -286,9 +276,25 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 forceRefresh = false,
                 preferCountryQuickPicks = lastPlayCountry != null && lastPlayCountry != currentCountry,
             )
+
+            val playlists = withContext(Dispatchers.IO) {
+                LocalStorage.loadPlaylists(ctx)
+            }
+            _playlists.value = playlists
+            updatePlaylistSongCounts()
             refreshCacheStats()
         }
     }
+
+    private data class StartupConfig(
+        val npStyle: String,
+        val themeStyle: String,
+        val accent: String,
+        val cacheLimit: String,
+        val recent: List<SongResult>,
+        val liked: List<SongResult>,
+        val lastPlayCountry: String?,
+    )
 
     fun setNowPlayingBackgroundStyle(style: String) {
         nowPlayingBackgroundStyle.value = style

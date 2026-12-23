@@ -18,7 +18,6 @@ materialIconsExtended = "1.7.8"
 media3 = "1.11.0"
 palette = "1.0.0"
 coil3 = "3.0.4"
-haze = "1.3.1"
 innertubex = "v0.7.0"
 newpipeExtractor = "v0.26.3"
 jsoup = "1.22.2"
@@ -60,10 +59,6 @@ androidx-media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls
 # Coil 3
 coil3-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil3" }
 coil3-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil3" }
-
-# Haze (frosted glass / progressive blur)
-haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
-haze-materials = { module = "dev.chrisbanes.haze:haze-materials", version.ref = "haze" }
 
 # Coroutines & Serialization
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }

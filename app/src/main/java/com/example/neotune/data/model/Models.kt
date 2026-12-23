@@ -156,7 +156,7 @@ internal fun upgradeYouTubeThumbnail(url: String, px: Int): String {
     val match = YT_THUMB_NAME_REGEX.find(url) ?: return url
     val current = match.groupValues[1]
     val target = when {
-        px >= 480 -> "maxresdefault"
+        px >= 720 -> "maxresdefault"
         px >= 240 -> "sddefault"
         current in YT_UPGRADED_RENDITIONS -> "hqdefault"
         else -> return url

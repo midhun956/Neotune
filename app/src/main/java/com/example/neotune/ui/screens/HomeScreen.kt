@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.size.Precision
 import com.example.neotune.LocalStorage
 import com.example.neotune.SongResult
@@ -181,11 +182,14 @@ fun HomeScreen(
                                         color = MaterialTheme.colorScheme.onBackground,
                                         fontWeight = FontWeight.Bold,
                                     )
+                                    val countryLabel = remember(state.chartCountry) {
+                                        chartCountryName(state.chartCountry)
+                                    }
                                     TextButton(onClick = onOpenCountryPicker) {
                                         Icon(Icons.Default.Public, null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            chartCountryName(state.chartCountry),
+                                            countryLabel,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.widthIn(max = 160.dp),
@@ -326,6 +330,7 @@ private fun rememberHomeArtworkRequest(url: String?, artPx: Int): ImageRequest? 
                 .data(artwork)
                 .size(artPx)
                 .precision(Precision.INEXACT)
+                .crossfade(false)
                 .build()
         }
     }
@@ -387,8 +392,11 @@ private fun chartCountryName(code: String): String =
 @Composable
 private fun ChartCountryDialog(selected: String, onDismiss: () -> Unit, onSelect: (String) -> Unit) {
     var filter by rememberSaveable { mutableStateOf("") }
-    val countries = remember(Locale.getDefault()) {
-        LocalStorage.chartCountries.sortedWith(compareBy({ it != "ZZ" }, { chartCountryName(it) }))
+    val locale = Locale.getDefault()
+    val countries = remember(locale) {
+        LocalStorage.chartCountries
+            .map { code -> code to chartCountryName(code) }
+            .sortedWith(compareBy({ it.first != "ZZ" }, { it.second }))
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -406,15 +414,15 @@ private fun ChartCountryDialog(selected: String, onDismiss: () -> Unit, onSelect
                 val matches = remember(countries, filter) {
                     val q = filter.trim()
                     if (q.isEmpty()) countries
-                    else countries.filter {
-                        chartCountryName(it).contains(q, true) || it.equals(q, true)
+                    else countries.filter { (code, name) ->
+                        name.contains(q, true) || code.equals(q, true)
                     }
                 }
                 if (matches.isEmpty()) Text("No matching countries", Modifier.padding(vertical = 16.dp))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(matches, key = { it }) { code ->
+                    items(matches, key = { it.first }) { (code, name) ->
                         ListItem(
-                            headlineContent = { Text(chartCountryName(code)) },
+                            headlineContent = { Text(name) },
                             trailingContent = { if (code == selected) Icon(Icons.Default.Check, "Selected") },
                             modifier = Modifier.clickable { onSelect(code) },
                         )
@@ -505,9 +513,11 @@ private fun FeaturedTrack(song: SongResult?, artPx: Int, label: String, onClick:
 
 @Composable
 private fun SectionHeader(title: String) {
+    val baseStyle = MaterialTheme.typography.titleMedium
+    val style = remember(baseStyle) { baseStyle.copy(fontWeight = FontWeight.Bold) }
     Text(
         title,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        style = style,
         color = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
     )
@@ -597,10 +607,13 @@ private fun HomeCard(song: SongResult, artPx: Int, onClick: () -> Unit, onLongCl
 
 @Composable
 private fun HomeCardCaption(title: String, artist: String) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val artistColor = remember(onSurface) { onSurface.copy(alpha = 0.6f) }
     Spacer(Modifier.height(8.dp))
     Text(
         title,
-        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onBackground,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -608,7 +621,7 @@ private fun HomeCardCaption(title: String, artist: String) {
     Text(
         artist,
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        color = artistColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )

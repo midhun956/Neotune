@@ -1,0 +1,148 @@
+name: Release APK
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach APKs to (defaults to latest release)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-release-apk:
+    name: Build & Upload Release APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Resolve release tag
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if [ -n "$EVENT_TAG" ]; then
+            TAG="$EVENT_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$(gh release view --json tagName -q '.tagName')"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: $TAG"
+
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install required Android SDK packages
+        run: |
+          sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing keystore
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+            echo "use_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Configured release signing from repository secrets."
+          else
+            echo "use_release_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are not configured. Falling back to debug signing so the APK remains installable; add those secrets to enable seamless in-place updates across releases."
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build release APKs
+        env:
+          RELEASE_STORE_FILE: ${{ steps.signing.outputs.keystore_path }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          USE_DEBUG_SIGNING_FALLBACK: ${{ steps.signing.outputs.use_release_signing == 'false' && 'true' || 'false' }}
+        run: |
+          if [ "$USE_DEBUG_SIGNING_FALLBACK" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon -PuseDebugSigning=true
+          else
+            ./gradlew assembleRelease --no-daemon
+          fi
+
+      - name: Collect & rename APKs
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p dist
+          APK_DIR="app/build/outputs/apk/release"
+          ls -lh "$APK_DIR"
+
+          if [ -f "$APK_DIR/app-universal-release.apk" ]; then
+            cp "$APK_DIR/app-universal-release.apk" "dist/Neotune.apk"
+          elif [ -f "$APK_DIR/app-release.apk" ]; then
+            cp "$APK_DIR/app-release.apk" "dist/Neotune.apk"
+          fi
+
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if [ -f "$APK_DIR/app-${abi}-release.apk" ]; then
+              cp "$APK_DIR/app-${abi}-release.apk" "dist/Neotune-${TAG}-${abi}.apk"
+            fi
+          done
+
+          {
+            echo "## Release APK Sizes (${TAG})"
+            echo ""
+            echo "| File | Size |"
+            echo "| :--- | ---: |"
+            for f in dist/*.apk; do
+              [ -f "$f" ] || continue
+              size="$(du -h "$f" | cut -f1)"
+              echo "| \`$(basename "$f")\` | ${size} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          ls -lh dist/
+
+      - name: Upload R8 mapping artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r8-mapping-${{ steps.meta.outputs.tag }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Upload APKs to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          gh release upload "$TAG" dist/*.apk --clobber

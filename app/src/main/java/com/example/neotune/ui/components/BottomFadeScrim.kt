@@ -4,7 +4,7 @@
 package com.example.neotune.ui.components
 
 import androidx.compose.animation.core.EaseInCubic
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 
 private val FADE_HEIGHT = 180.dp
 private val FADE_HEIGHT_WITH_MINI_PLAYER = 254.dp
+private val FADE_HEIGHT_DELTA = FADE_HEIGHT_WITH_MINI_PLAYER - FADE_HEIGHT
 private const val STOPS = 16
 private val TAP_GUARD_MARGIN = 8.dp
 
@@ -39,10 +40,11 @@ fun BottomFadeScrim(
     pageColor: Color = MaterialTheme.colorScheme.background,
 ) {
     val inset = floatingBarInsets.asPaddingValues().calculateBottomPadding()
-    val height by animateDpAsState(
-        targetValue = inset + if (withMiniPlayer) FADE_HEIGHT_WITH_MINI_PLAYER else FADE_HEIGHT,
+    val maxHeight = inset + FADE_HEIGHT_WITH_MINI_PLAYER
+    val expandedProgress = animateFloatAsState(
+        targetValue = if (withMiniPlayer) 1f else 0f,
         animationSpec = tween(220),
-        label = "bottomScrimHeight",
+        label = "bottomScrimOffset",
     )
 
     val brush = remember(pageColor) {
@@ -57,7 +59,10 @@ fun BottomFadeScrim(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .height(maxHeight)
+            .graphicsLayer {
+                translationY = FADE_HEIGHT_DELTA.toPx() * (1f - expandedProgress.value)
+            }
             .background(brush),
     )
 }

@@ -228,15 +228,20 @@ private fun GlassNowPlaying(
         label = "accessoryPressScale",
     )
 
-    val titleStyle = MaterialTheme.typography.titleMedium.copy(
-        fontSize = ACCESSORY_TITLE_SIZE,
-        fontWeight = ACCESSORY_TITLE_WEIGHT,
-        letterSpacing = ACCESSORY_TITLE_TRACKING,
-    )
-    val artistStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = ACCESSORY_ARTIST_SIZE,
-        letterSpacing = ACCESSORY_ARTIST_TRACKING,
-    )
+    val typography = MaterialTheme.typography
+    val titleStyle = remember(typography) {
+        typography.titleMedium.copy(
+            fontSize = ACCESSORY_TITLE_SIZE,
+            fontWeight = ACCESSORY_TITLE_WEIGHT,
+            letterSpacing = ACCESSORY_TITLE_TRACKING,
+        )
+    }
+    val artistStyle = remember(typography) {
+        typography.bodyMedium.copy(
+            fontSize = ACCESSORY_ARTIST_SIZE,
+            letterSpacing = ACCESSORY_ARTIST_TRACKING,
+        )
+    }
     val glyphSlot = if (isInline) 32.dp else 40.dp
     val glyphSize = if (isInline) 24.dp else EXPANDED_GLYPH_SIZE
 
