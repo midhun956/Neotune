@@ -33,4 +33,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "Neotune"
 include(":app")
-include(":macrobenchmark")
