@@ -79,43 +79,35 @@ jobs:
             ./gradlew assembleRelease --no-daemon -PisDevBuild=true -PdevVersionSuffix="$DEV_SUFFIX"
           fi
 
-      - name: Collect & rename APKs
+      - name: Collect & rename APK
         run: |
           mkdir -p dist
           APK_DIR="app/build/outputs/apk/release"
           ls -lh "$APK_DIR"
 
-          if [ -f "$APK_DIR/app-universal-release.apk" ]; then
-            cp "$APK_DIR/app-universal-release.apk" "dist/NeoTune-Dev.apk"
-          elif [ -f "$APK_DIR/app-release.apk" ]; then
-            cp "$APK_DIR/app-release.apk" "dist/NeoTune-Dev.apk"
+          if [ -f "$APK_DIR/app-arm64-v8a-release.apk" ]; then
+            cp "$APK_DIR/app-arm64-v8a-release.apk" "dist/NeoTune-Dev-arm64-v8a.apk"
+          else
+            echo "::error::Expected app-arm64-v8a-release.apk was not generated."
+            exit 1
           fi
 
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            if [ -f "$APK_DIR/app-${abi}-release.apk" ]; then
-              cp "$APK_DIR/app-${abi}-release.apk" "dist/NeoTune-Dev-${abi}.apk"
-            fi
-          done
-
           {
-            echo "## NeoTune Dev APK Sizes (build #${{ github.run_number }})"
+            echo "## NeoTune Dev APK (build #${{ github.run_number }})"
             echo ""
             echo "| File | Size |"
             echo "| :--- | ---: |"
-            for f in dist/*.apk; do
-              [ -f "$f" ] || continue
-              size="$(du -h "$f" | cut -f1)"
-              echo "| \`$(basename "$f")\` | ${size} |"
-            done
+            size="$(du -h dist/NeoTune-Dev-arm64-v8a.apk | cut -f1)"
+            echo "| \`NeoTune-Dev-arm64-v8a.apk\` | ${size} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           ls -lh dist/
 
-      - name: Upload Dev APK artifacts
+      - name: Upload Dev APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NeoTune-Dev-APKs
-          path: dist/*.apk
+          name: NeoTune-Dev-arm64-v8a
+          path: dist/NeoTune-Dev-arm64-v8a.apk
           retention-days: 14
 
       - name: Update rolling dev-latest prerelease
@@ -127,6 +119,7 @@ jobs:
           NOTES="$(cat <<EOF
           Experimental **NeoTune Dev** build (\`#dev.${{ github.run_number }}\`, commit \`${SHORT}\`).
 
+          - Download **\`NeoTune-Dev-arm64-v8a.apk\`** under **Assets** below.
           - Package ID: \`com.example.neotune.dev\` — installs **side-by-side** with the main **Neotune** app.
           - Does **not** trigger update popups for main release users.
           - Replaced automatically on every push to the \`dev\` branch.
@@ -142,4 +135,9 @@ jobs:
             gh release create dev-latest --title "NeoTune Dev (Experimental)" --notes "$NOTES" --prerelease --latest=false
           fi
 
-          gh release upload dev-latest dist/*.apk --clobber
+          # Remove any previously uploaded non-v8a dev assets so only arm64-v8a remains
+          for old in NeoTune-Dev.apk NeoTune-Dev-armeabi-v7a.apk NeoTune-Dev-x86_64.apk; do
+            gh release delete-asset dev-latest "$old" --yes >/dev/null 2>&1 || true
+          done
+
+          gh release upload dev-latest dist/NeoTune-Dev-arm64-v8a.apk --clobber
