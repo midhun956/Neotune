@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -99,8 +100,8 @@ import java.util.Locale
 import kotlin.math.abs
 
 private val SECTION_HEADER_REGEX = Regex("""^\[[^\]]+]$""")
-private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
-private val LINE_FALLOFF_ALPHA_PHONE = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
+private val LYRIC_EASING = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val LINE_FALLOFF_ALPHA_PHONE = floatArrayOf(1f, 0.62f, 0.44f, 0.32f, 0.24f, 0.18f)
 private val SKELETON_BLOCKS = listOf(
     floatArrayOf(0.95f, 0.54f),
     floatArrayOf(0.90f, 0.98f, 0.41f),
@@ -142,7 +143,7 @@ fun CurrentLyricStrip(
     val speed = LocalAnimationSpeed.current
     val reduceMotion = LocalReduceMotion.current
     val hasActiveLine = displayLines.isNotEmpty()
-    val animMs = scaledDurationMs(220, speed, reduceMotion)
+    val animMs = scaledDurationMs(280, speed, reduceMotion)
 
     Row(
         modifier = modifier
@@ -275,7 +276,7 @@ fun SyncedLyricsPanel(
                 androidx.compose.runtime.withFrameNanos {}
             }
             val layout = listState.layoutInfo
-            val anchor = -(layout.viewportSize.height * 0.24f).toInt()
+            val anchor = -(layout.viewportSize.height * 0.28f).toInt()
             val visible = layout.visibleItemsInfo.firstOrNull { it.index == activeIndex }
             if (!placed || visible == null || reduceMotion) {
                 if (!placed || reduceMotion) {
@@ -291,7 +292,7 @@ fun SyncedLyricsPanel(
                     listState.animateScrollBy(
                         value = delta,
                         animationSpec = tween(
-                            durationMillis = scaledDurationMs(340, speed, reduceMotion),
+                            durationMillis = scaledDurationMs(460, speed, reduceMotion),
                             easing = LYRIC_EASING,
                         ),
                     )
@@ -397,7 +398,7 @@ fun SyncedLyricsPanel(
                     }
                 }
                 else -> {
-                    val alphaAnimMs = scaledDurationMs(260, speed, reduceMotion)
+                    val alphaAnimMs = scaledDurationMs(380, speed, reduceMotion)
                     LazyColumn(
                         state = listState,
                         contentPadding = PaddingValues(
@@ -491,6 +492,22 @@ fun SyncedLyricsPanel(
                                 animationSpec = tween(alphaAnimMs, easing = LYRIC_EASING),
                                 label = "lyricAlpha",
                             )
+                            val lineScale by animateFloatAsState(
+                                targetValue = if (isSynced && !isActive) 0.94f else 1f,
+                                animationSpec = tween(alphaAnimMs, easing = LYRIC_EASING),
+                                label = "lyricScale",
+                            )
+                            val targetOffsetYDp = when {
+                                !isSynced || !autoFollow || activeIndex < 0 -> 0f
+                                index < activeIndex -> -4f
+                                index > activeIndex -> 4f
+                                else -> 0f
+                            }
+                            val lineOffsetYDp by animateFloatAsState(
+                                targetValue = targetOffsetYDp,
+                                animationSpec = tween(scaledDurationMs(420, speed, reduceMotion), easing = LYRIC_EASING),
+                                label = "lyricWaveY",
+                            )
                             val alignEnd = isDuet && line.alignment == LyricAlignment.End
                             val textAlign = if (alignEnd) TextAlign.End else TextAlign.Start
 
@@ -504,9 +521,10 @@ fun SyncedLyricsPanel(
                                     )
                                     .graphicsLayer {
                                         alpha = lineAlpha
-                                        val s = if (isSynced && !isActive) 0.97f else 1f
-                                        scaleX = s
-                                        scaleY = s
+                                        scaleX = lineScale
+                                        scaleY = lineScale
+                                        translationY = lineOffsetYDp.dp.toPx()
+                                        transformOrigin = TransformOrigin(if (alignEnd) 1f else 0f, 0.5f)
                                     }
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable(enabled = isSynced && line.timeMs >= 0L) {
@@ -649,7 +667,7 @@ private fun SweptLyricText(
     style: TextStyle,
 ) {
     var layout by remember(line) { mutableStateOf<TextLayoutResult?>(null) }
-    val featherPx = with(LocalDensity.current) { 26.dp.toPx() }
+    val featherPx = with(LocalDensity.current) { 32.dp.toPx() }
     Box {
         Text(
             text = line.text,

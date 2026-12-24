@@ -1,6 +1,10 @@
 package com.example.neotune.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -96,6 +102,7 @@ fun ArtistDetailScreen(
     val downloadedSongs by viewModel.downloadedSongs
     val listState = rememberLazyListState()
     var showAllSongs by remember(artistDetails?.name) { mutableStateOf(false) }
+    var showAllAlbums by remember(artistDetails?.name) { mutableStateOf(false) }
     var descriptionExpanded by remember(artistDetails?.name) { mutableStateOf(false) }
     var optionsSong by remember { mutableStateOf<SongResult?>(null) }
 
@@ -412,12 +419,32 @@ fun ArtistDetailScreen(
                     item(key = "artist_albums", contentType = "artist_albums") {
                         val albumListState = rememberLazyListState()
                         Column(modifier = Modifier.padding(top = 18.dp)) {
-                            Text(
-                                text = "Albums & Releases",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Albums & Releases",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Show all",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            NeotuneHaptics.playTick(view)
+                                            showAllAlbums = true
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                )
+                            }
                             LazyRow(
                                 state = albumListState,
                                 contentPadding = PaddingValues(horizontal = 20.dp),
@@ -488,6 +515,74 @@ fun ArtistDetailScreen(
                 onBack = onBack,
                 forceLightIcons = true,
             )
+
+            AnimatedVisibility(
+                visible = showAllAlbums,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                BackHandler(enabled = showAllAlbums) {
+                    showAllAlbums = false
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                        .statusBarsPadding(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { showAllAlbums = false }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Albums & Releases",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = details.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(148.dp),
+                        contentPadding = PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 6.dp,
+                            bottom = 24.dp + LocalDockClearance.current.value,
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        gridItemsIndexed(
+                            items = details.albums,
+                            key = { index, album -> "${index}_${album.browseId ?: album.title}" },
+                        ) { _, album ->
+                            ArtistAlbumCard(
+                                album = album,
+                                onClick = {
+                                    showAllAlbums = false
+                                    onAlbumClick(album)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
             }
         }
     }
@@ -653,6 +748,7 @@ private fun ArtistSongRow(
 private fun ArtistAlbumCard(
     album: AlbumResult,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(146.dp),
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -667,8 +763,7 @@ private fun ArtistAlbumCard(
         }
     }
     Column(
-        modifier = Modifier
-            .width(146.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable {
                 NeotuneHaptics.playClick(view)
@@ -678,7 +773,8 @@ private fun ArtistAlbumCard(
     ) {
         Box(
             modifier = Modifier
-                .size(146.dp)
+                .fillMaxWidth()
+                .aspectRatio(1f)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,

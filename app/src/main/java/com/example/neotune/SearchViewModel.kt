@@ -669,6 +669,16 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun removeFromQueueAt(upcomingIndex: Int) {
+        val player = _exoPlayer ?: return
+        val curIdx = player.currentMediaItemIndex
+        if (curIdx < 0 || upcomingIndex < 0) return
+        val targetIndex = curIdx + 1 + upcomingIndex
+        if (targetIndex in (curIdx + 1) until player.mediaItemCount) {
+            player.removeMediaItem(targetIndex)
+        }
+    }
+
     fun movePlaylistSong(playlistName: String, fromIndex: Int, toIndex: Int) {
         val currentPlaylists = _playlists.value.toMutableMap()
         val songs = currentPlaylists[playlistName]?.toMutableList() ?: return

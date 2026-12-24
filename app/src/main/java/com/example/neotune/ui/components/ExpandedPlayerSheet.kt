@@ -4,7 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +16,9 @@ import androidx.media3.common.Player
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import androidx.palette.graphics.Palette
 import coil3.compose.AsyncImage
 import coil3.imageLoader
@@ -385,7 +390,7 @@ fun ExpandedPlayerSheet(
                         secondaryContentColor = secondaryContentColor,
                         onSeek = onSeek,
                     )
-                    Spacer(Modifier.height(if (compact) 10.dp else 18.dp))
+                    Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -486,7 +491,7 @@ fun ExpandedPlayerSheet(
                             }
                         }
                     }
-                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+                    Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -812,11 +817,12 @@ fun ExpandedPlayerSheet(
                             val upperW = maxWidth
                             val upperH = maxHeight
                             val topChevronH = 34.dp
-                            val metaReserveH = 112.dp
-                            val artStartSize = minOf(upperW - 48.dp, (upperH - topChevronH - metaReserveH - 28.dp).coerceAtLeast(180.dp), 404.dp)
+                            val metaReserveH = 114.dp
+                            val artStartSize = minOf(upperW - 48.dp, (upperH - topChevronH - metaReserveH - 40.dp).coerceAtLeast(180.dp), 400.dp)
                             val artStartX = (upperW - artStartSize) / 2f
-                            val artStartY = topChevronH + ((upperH - topChevronH - artStartSize - 22.dp - metaReserveH).coerceAtLeast(4.dp) * 0.55f)
-                            val metaStartY = artStartY + artStartSize + 20.dp
+                            val freeSpace = (upperH - topChevronH - artStartSize - metaReserveH).coerceAtLeast(16.dp)
+                            val artStartY = topChevronH + (freeSpace * 0.28f)
+                            val metaStartY = (upperH - metaReserveH - 2.dp).coerceAtLeast(artStartY + artStartSize + 24.dp)
 
                             val thumbSize = 50.dp
                             val artEndX = 20.dp
@@ -1061,7 +1067,7 @@ fun ExpandedPlayerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp)
-                            .padding(top = 4.dp, bottom = if (landscape) 10.dp else 18.dp),
+                            .padding(top = 2.dp, bottom = if (landscape) 10.dp else 32.dp),
                     ) {
                         PlayerBottomControls(compact = showLyrics || landscape)
                     }
@@ -1071,10 +1077,12 @@ fun ExpandedPlayerSheet(
     }
 
     if (showQueue) {
+        val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         ModalBottomSheet(
                 onDismissRequest = { showQueue = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
                 containerColor = MaterialTheme.colorScheme.surface,
+                contentWindowInsets = { WindowInsets(0) },
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 val queue = viewModel.queue.value
@@ -1111,10 +1119,13 @@ fun ExpandedPlayerSheet(
                             text = "No songs in queue or history",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.Gray,
-                            modifier = Modifier.padding(bottom = 32.dp)
+                            modifier = Modifier.padding(bottom = 24.dp + navBottomPad)
                     )
                 } else {
-                    LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false),
+                        contentPadding = PaddingValues(bottom = 16.dp + navBottomPad),
+                    ) {
                         if (history.isNotEmpty()) {
                             item {
                                 Text(
@@ -1147,49 +1158,59 @@ fun ExpandedPlayerSheet(
                                         modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
                                 )
                             }
-                            itemsIndexed(queue) { index, queuedSong ->
-                                QueueSongRow(
-                                        song = queuedSong,
-                                        index = index,
-                                        isDragged = draggedIndex == index,
-                                        dragOffset = dragOffset,
-                                        onSongClick = {
-                                            viewModel.jumpToUpcomingIndex(index)
-                                            showQueue = false
-                                        },
-                                        viewModel = viewModel,
-                                        onDragStart = {
-                                            draggedIndex = index
-                                            dragOffset = 0f
-                                        },
-                                        onDragEnd = {
-                                            draggedIndex = null
-                                            dragOffset = 0f
-                                        },
-                                        onDrag = { delta ->
-                                            val currentDragged = draggedIndex
-                                            if (currentDragged != null) {
-                                                dragOffset += delta
-                                                val itemHeightPx = with(density) { 72.dp.toPx() }
-                                                
-                                                if (dragOffset > itemHeightPx && currentDragged < queue.size - 1) {
-                                                    viewModel.moveQueueSong(currentDragged, currentDragged + 1)
-                                                    draggedIndex = currentDragged + 1
-                                                    dragOffset -= itemHeightPx
-                                                    NeotuneHaptics.playDragSnap(view)
-                                                } else if (dragOffset < -itemHeightPx && currentDragged > 0) {
-                                                    viewModel.moveQueueSong(currentDragged, currentDragged - 1)
-                                                    draggedIndex = currentDragged - 1
-                                                    dragOffset += itemHeightPx
-                                                    NeotuneHaptics.playDragSnap(view)
+                            itemsIndexed(
+                                items = queue,
+                                key = { index, queuedSong -> "${index}_${queuedSong.videoId}" },
+                            ) { index, queuedSong ->
+                                SwipeToRemoveQueueItem(
+                                    enabled = draggedIndex == null,
+                                    onRemove = {
+                                        viewModel.removeFromQueueAt(index)
+                                        Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
+                                    },
+                                ) {
+                                    QueueSongRow(
+                                            song = queuedSong,
+                                            index = index,
+                                            isDragged = draggedIndex == index,
+                                            dragOffset = dragOffset,
+                                            onSongClick = {
+                                                viewModel.jumpToUpcomingIndex(index)
+                                                showQueue = false
+                                            },
+                                            viewModel = viewModel,
+                                            onDragStart = {
+                                                draggedIndex = index
+                                                dragOffset = 0f
+                                            },
+                                            onDragEnd = {
+                                                draggedIndex = null
+                                                dragOffset = 0f
+                                            },
+                                            onDrag = { delta ->
+                                                val currentDragged = draggedIndex
+                                                if (currentDragged != null) {
+                                                    dragOffset += delta
+                                                    val itemHeightPx = with(density) { 72.dp.toPx() }
+                                                    
+                                                    if (dragOffset > itemHeightPx && currentDragged < queue.size - 1) {
+                                                        viewModel.moveQueueSong(currentDragged, currentDragged + 1)
+                                                        draggedIndex = currentDragged + 1
+                                                        dragOffset -= itemHeightPx
+                                                        NeotuneHaptics.playDragSnap(view)
+                                                    } else if (dragOffset < -itemHeightPx && currentDragged > 0) {
+                                                        viewModel.moveQueueSong(currentDragged, currentDragged - 1)
+                                                        draggedIndex = currentDragged - 1
+                                                        dragOffset += itemHeightPx
+                                                        NeotuneHaptics.playDragSnap(view)
+                                                    }
                                                 }
                                             }
-                                        }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(32.dp))
                 }
             }
         }
@@ -1534,6 +1555,138 @@ private fun OptionItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun SwipeToRemoveQueueItem(
+    enabled: Boolean,
+    onRemove: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val speed = LocalAnimationSpeed.current
+    val reduceMotion = LocalReduceMotion.current
+    val offsetX = remember { Animatable(0f) }
+    var triggeredThreshold by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+
+    val thresholdPx = with(density) { 68.dp.toPx() }
+    val dismissDistancePx = with(density) { 420.dp.toPx() }
+    val dragValue = offsetX.value
+    val progress = (abs(dragValue) / thresholdPx).coerceIn(0f, 1f)
+    val isPastThreshold = abs(dragValue) >= thresholdPx
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp)),
+    ) {
+        if (abs(dragValue) > 4f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        MaterialTheme.colorScheme.errorContainer.copy(
+                            alpha = (0.35f + 0.6f * progress).coerceIn(0f, 1f),
+                        ),
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (dragValue > 0f) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.graphicsLayer {
+                        val s = 0.85f + 0.18f * progress + if (isPastThreshold) 0.06f else 0f
+                        scaleX = s
+                        scaleY = s
+                        alpha = (0.4f + 0.6f * progress).coerceIn(0f, 1f)
+                    },
+                ) {
+                    if (dragValue < 0f) {
+                        Text(
+                            text = "Remove",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Remove from queue",
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    if (dragValue > 0f) {
+                        Text(
+                            text = "Remove",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = dragValue }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    enabled = enabled && !removing,
+                    state = rememberDraggableState { delta ->
+                        scope.launch {
+                            val next = (offsetX.value + delta).coerceIn(-dismissDistancePx, dismissDistancePx)
+                            offsetX.snapTo(next)
+                            val crossed = abs(next) >= thresholdPx
+                            if (crossed && !triggeredThreshold) {
+                                NeotuneHaptics.playTick(view)
+                                triggeredThreshold = true
+                            } else if (!crossed) {
+                                triggeredThreshold = false
+                            }
+                        }
+                    },
+                    onDragStopped = {
+                        val current = offsetX.value
+                        if (abs(current) >= thresholdPx) {
+                            removing = true
+                            scope.launch {
+                                if (!reduceMotion) {
+                                    val target = if (current > 0f) dismissDistancePx else -dismissDistancePx
+                                    offsetX.animateTo(
+                                        target,
+                                        animationSpec = tween(scaledDurationMs(160, speed, reduceMotion)),
+                                    )
+                                }
+                                onRemove()
+                            }
+                        } else {
+                            triggeredThreshold = false
+                            scope.launch {
+                                if (reduceMotion) {
+                                    offsetX.snapTo(0f)
+                                } else {
+                                    offsetX.animateTo(
+                                        0f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                ),
+        ) {
+            content()
         }
     }
 }
