@@ -59,4 +59,50 @@ class HotfixHelpersTest {
         assertFalse(DownloadManager.canResumeTempFile(1024L, 5_000_000L, "4000000|audio/mp4", meta))
         assertFalse(DownloadManager.canResumeTempFile(1024L, 5_000_000L, null, meta))
     }
+
+    @Test
+    fun splitArtistReleases_separatesAlbumsAndSinglesAndIgnoresOtherShelves() {
+        val sections = listOf(
+            com.example.neotune.data.model.HomeShelf(
+                title = "Albums",
+                items = listOf(
+                    com.example.neotune.data.model.ShelfItem("Album A", "2024", null, null, "MPREb_1"),
+                    com.example.neotune.data.model.ShelfItem("Album A Dup", "2024", null, null, "MPREb_1"),
+                    com.example.neotune.data.model.ShelfItem("Album B", "2022", null, null, "MPREb_2"),
+                ),
+            ),
+            com.example.neotune.data.model.HomeShelf(
+                title = "Singles & EPs",
+                items = listOf(
+                    com.example.neotune.data.model.ShelfItem("Single X", "Single • 2025", null, null, "MPREb_3"),
+                    com.example.neotune.data.model.ShelfItem("EP Y", "EP • 2023", null, null, "MPREb_4"),
+                ),
+            ),
+            com.example.neotune.data.model.HomeShelf(
+                title = "Releases",
+                items = listOf(
+                    com.example.neotune.data.model.ShelfItem("Generic Single", "Single • 2021", null, null, "MPREb_5"),
+                    com.example.neotune.data.model.ShelfItem("Generic Album", "Album • 2020", null, null, "MPREb_6"),
+                ),
+            ),
+            com.example.neotune.data.model.HomeShelf(
+                title = "Fans might also like",
+                items = listOf(
+                    com.example.neotune.data.model.ShelfItem("Other Artist", "10M monthly audience", null, null, "UC_other"),
+                ),
+            ),
+            com.example.neotune.data.model.HomeShelf(
+                title = "Videos",
+                items = listOf(
+                    com.example.neotune.data.model.ShelfItem("MV", "1M views", null, "vid1", "VL_1", isVideo = true),
+                ),
+            ),
+        )
+
+        val (albums, singles) = splitArtistReleases(sections, "Test Artist")
+        assertEquals(listOf("Album A", "Album B", "Generic Album"), albums.map { it.title })
+        assertEquals(listOf("Single X", "EP Y", "Generic Single"), singles.map { it.title })
+        assertEquals("Test Artist", albums.first().artists)
+        assertEquals("Single • 2025", singles.first().year)
+    }
 }

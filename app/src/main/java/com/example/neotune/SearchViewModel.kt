@@ -764,9 +764,22 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
             _isLoadingArtistDetails.value = true
             _artistDetails.value = null
             try {
-                val response = YouTubeMusicApi.getArtist(browseId)
-                _artistDetails.value = withContext(Dispatchers.Default) {
-                    parseArtistDetails(response)
+                val page = YouTubeMusicApi.getArtistPage(browseId).getOrNull()
+                _artistDetails.value = page?.let { artistPage ->
+                    withContext(Dispatchers.Default) {
+                        val (albums, singlesAndEps) = splitArtistReleases(
+                            sections = artistPage.sections,
+                            artistName = artistPage.name.orEmpty(),
+                        )
+                        ArtistDetails(
+                            name = artistPage.name?.takeIf { it.isNotBlank() } ?: return@withContext null,
+                            description = artistPage.description,
+                            thumbnailUrl = artistPage.thumbnailUrl,
+                            topSongs = artistPage.songs.map { it.toSongResult() },
+                            albums = albums,
+                            singlesAndEps = singlesAndEps,
+                        )
+                    }
                 }
             } catch (e: Exception) {
                 _artistDetails.value = null
@@ -1071,32 +1084,6 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    private fun parseArtistDetails(json: String): ArtistDetails? {
-        return try {
-            val root = Json.parseToJsonElement(json).jsonObject
-            val artistName = root["name"]?.jsonPrimitive?.content ?: return null
-
-            ArtistDetails(
-                    name = artistName,
-                    description = root["description"]?.jsonPrimitive?.content,
-                    thumbnailUrl = getThumbnailUrl(root),
-                    topSongs =
-                            root["songs"]?.jsonObject?.get("results")?.jsonArray?.mapNotNull {
-                                parseSongFromJson(it)
-                            }
-                                    ?: emptyList(),
-                    albums =
-                            root["albums"]?.jsonObject?.get("results")?.jsonArray?.mapNotNull {
-                                parseAlbumFromJson(it)
-                            }
-                                    ?: emptyList()
-            )
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
-    }
-
     private fun parseSongResultsOnly(json: String): List<SongResult> {
         return try {
             Json.parseToJsonElement(json).jsonArray.mapNotNull { parseSongFromJson(it) }
@@ -1373,3 +1360,60 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     }
 }
 
+private val SINGLE_OR_EP_REGEX = Regex("""\b(?:single|singles|ep|eps)\b""", RegexOption.IGNORE_CASE)
+private val ALBUM_WORD_REGEX = Regex("""\balbums?\b""", RegexOption.IGNORE_CASE)
+private val GENERIC_RELEASE_REGEX = Regex("""\b(?:releases?|discography)\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Splits an artist page's carousel shelves into separate Albums and Singles & EPs lists,
+ * ignoring unrelated sections such as Videos, Featured on, Playlists, or Fans might also like.
+ */
+internal fun splitArtistReleases(
+    sections: List<com.example.neotune.data.model.HomeShelf>,
+    artistName: String,
+): Pair<List<AlbumResult>, List<AlbumResult>> {
+    val albums = mutableListOf<AlbumResult>()
+    val singles = mutableListOf<AlbumResult>()
+    val seenAlbums = mutableSetOf<String>()
+    val seenSingles = mutableSetOf<String>()
+    val fallbackArtist = artistName.takeIf { it.isNotBlank() }
+
+    fun addUnique(
+        target: MutableList<AlbumResult>,
+        seen: MutableSet<String>,
+        item: com.example.neotune.data.model.ShelfItem,
+    ) {
+        val id = item.browseId?.takeIf { it.isNotBlank() } ?: return
+        if (item.isVideo) return
+        if (!seen.add(id)) return
+        target += AlbumResult(
+            title = item.title,
+            artists = fallbackArtist,
+            year = item.subtitle.takeIf { it.isNotBlank() },
+            thumbnailUrl = item.thumbnailUrl,
+            browseId = id,
+        )
+    }
+
+    sections.forEach { shelf ->
+        val title = shelf.title
+        when {
+            SINGLE_OR_EP_REGEX.containsMatchIn(title) -> {
+                shelf.items.forEach { addUnique(singles, seenSingles, it) }
+            }
+            ALBUM_WORD_REGEX.containsMatchIn(title) -> {
+                shelf.items.forEach { addUnique(albums, seenAlbums, it) }
+            }
+            GENERIC_RELEASE_REGEX.containsMatchIn(title) -> {
+                shelf.items.forEach { item ->
+                    when {
+                        SINGLE_OR_EP_REGEX.containsMatchIn(item.subtitle) -> addUnique(singles, seenSingles, item)
+                        ALBUM_WORD_REGEX.containsMatchIn(item.subtitle) -> addUnique(albums, seenAlbums, item)
+                    }
+                }
+            }
+        }
+    }
+
+    return albums to singles
+}

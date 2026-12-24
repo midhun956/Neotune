@@ -60,7 +60,8 @@ data class ArtistDetails(
         val description: String?,
         val thumbnailUrl: String?,
         val topSongs: List<SongResult> = emptyList(),
-        val albums: List<AlbumResult> = emptyList()
+        val albums: List<AlbumResult> = emptyList(),
+        val singlesAndEps: List<AlbumResult> = emptyList(),
 )
 
 @Immutable

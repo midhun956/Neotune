@@ -102,7 +102,7 @@ fun ArtistDetailScreen(
     val downloadedSongs by viewModel.downloadedSongs
     val listState = rememberLazyListState()
     var showAllSongs by remember(artistDetails?.name) { mutableStateOf(false) }
-    var showAllAlbums by remember(artistDetails?.name) { mutableStateOf(false) }
+    var expandedReleaseSection by remember(artistDetails?.name) { mutableStateOf<ArtistReleaseSection?>(null) }
     var descriptionExpanded by remember(artistDetails?.name) { mutableStateOf(false) }
     var optionsSong by remember { mutableStateOf<SongResult?>(null) }
 
@@ -417,48 +417,24 @@ fun ArtistDetailScreen(
                 // Albums Carousel Section
                 if (details.albums.isNotEmpty()) {
                     item(key = "artist_albums", contentType = "artist_albums") {
-                        val albumListState = rememberLazyListState()
-                        Column(modifier = Modifier.padding(top = 18.dp)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Albums & Releases",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = "Show all",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            NeotuneHaptics.playTick(view)
-                                            showAllAlbums = true
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                )
-                            }
-                            LazyRow(
-                                state = albumListState,
-                                contentPadding = PaddingValues(horizontal = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                itemsIndexed(
-                                    items = details.albums,
-                                    key = { index, album -> "${index}_${album.browseId ?: album.title}" },
-                                    contentType = { _, _ -> "artist_album_card" },
-                                ) { _, album ->
-                                    ArtistAlbumCard(album = album, onClick = { onAlbumClick(album) })
-                                }
-                            }
-                        }
+                        ArtistReleaseCarousel(
+                            title = ArtistReleaseSection.ALBUMS.title,
+                            items = details.albums,
+                            onShowAll = { expandedReleaseSection = ArtistReleaseSection.ALBUMS },
+                            onAlbumClick = onAlbumClick,
+                        )
+                    }
+                }
+
+                // Singles & EPs Carousel Section
+                if (details.singlesAndEps.isNotEmpty()) {
+                    item(key = "artist_singles_eps", contentType = "artist_singles_eps") {
+                        ArtistReleaseCarousel(
+                            title = ArtistReleaseSection.SINGLES_AND_EPS.title,
+                            items = details.singlesAndEps,
+                            onShowAll = { expandedReleaseSection = ArtistReleaseSection.SINGLES_AND_EPS },
+                            onAlbumClick = onAlbumClick,
+                        )
                     }
                 }
 
@@ -517,13 +493,19 @@ fun ArtistDetailScreen(
             )
 
             AnimatedVisibility(
-                visible = showAllAlbums,
+                visible = expandedReleaseSection != null,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                BackHandler(enabled = showAllAlbums) {
-                    showAllAlbums = false
+                val activeSection = expandedReleaseSection
+                val sectionItems = when (activeSection) {
+                    ArtistReleaseSection.ALBUMS -> details.albums
+                    ArtistReleaseSection.SINGLES_AND_EPS -> details.singlesAndEps
+                    null -> emptyList()
+                }
+                BackHandler(enabled = activeSection != null) {
+                    expandedReleaseSection = null
                 }
                 Column(
                     modifier = Modifier
@@ -537,13 +519,13 @@ fun ArtistDetailScreen(
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = { showAllAlbums = false }) {
+                        IconButton(onClick = { expandedReleaseSection = null }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                         }
                         Spacer(Modifier.width(4.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Albums & Releases",
+                                text = activeSection?.title.orEmpty(),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -568,13 +550,13 @@ fun ArtistDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         gridItemsIndexed(
-                            items = details.albums,
+                            items = sectionItems,
                             key = { index, album -> "${index}_${album.browseId ?: album.title}" },
                         ) { _, album ->
                             ArtistAlbumCard(
                                 album = album,
                                 onClick = {
-                                    showAllAlbums = false
+                                    expandedReleaseSection = null
                                     onAlbumClick(album)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -740,6 +722,63 @@ private fun ArtistSongRow(
                 contentDescription = "Song options",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+private enum class ArtistReleaseSection(val title: String) {
+    ALBUMS("Albums"),
+    SINGLES_AND_EPS("Singles & EPs"),
+}
+
+@Composable
+private fun ArtistReleaseCarousel(
+    title: String,
+    items: List<AlbumResult>,
+    onShowAll: () -> Unit,
+    onAlbumClick: (AlbumResult) -> Unit,
+) {
+    val view = LocalView.current
+    val listState = rememberLazyListState()
+    Column(modifier = Modifier.padding(top = 18.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Show all",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        NeotuneHaptics.playTick(view)
+                        onShowAll()
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            itemsIndexed(
+                items = items,
+                key = { index, album -> "${index}_${album.browseId ?: album.title}" },
+                contentType = { _, _ -> "artist_album_card" },
+            ) { _, album ->
+                ArtistAlbumCard(album = album, onClick = { onAlbumClick(album) })
+            }
         }
     }
 }
