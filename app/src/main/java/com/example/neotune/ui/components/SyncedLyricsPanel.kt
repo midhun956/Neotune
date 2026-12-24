@@ -38,7 +38,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lyrics
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -145,18 +147,20 @@ fun CurrentLyricStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = if (hasActiveLine) 0.08f else 0.04f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.Lyrics,
+            imageVector = androidx.compose.material.icons.Icons.Default.MusicNote,
             contentDescription = null,
             tint = Color.White.copy(alpha = if (hasActiveLine) 0.72f else 0.45f),
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(16.dp),
         )
         androidx.compose.animation.AnimatedContent(
             targetState = currentText,
@@ -172,18 +176,24 @@ fun CurrentLyricStrip(
                 }
             },
             label = "lyricStripLine",
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f, fill = false),
         ) { lineText ->
             Text(
                 text = lineText,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (hasActiveLine && isPlaying) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (hasActiveLine && isPlaying) FontWeight.Medium else FontWeight.Normal,
                 ),
-                color = Color.White.copy(alpha = if (hasActiveLine) 0.90f else 0.50f),
+                color = Color.White.copy(alpha = if (hasActiveLine) 0.78f else 0.48f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Icon(
+            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = "Open lyrics",
+            tint = Color.White.copy(alpha = 0.50f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

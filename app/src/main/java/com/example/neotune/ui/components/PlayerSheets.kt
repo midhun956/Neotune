@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BluetoothAudio
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Speaker
@@ -161,6 +162,7 @@ fun ArtistPickerSheet(
 }
 
 private data class OutputRouteInfo(
+    val deviceId: Int,
     val label: String,
     val detail: String,
     val icon: ImageVector,
@@ -173,10 +175,9 @@ private fun readOutputRoutes(context: Context): List<OutputRouteInfo> {
     val seen = HashSet<String>()
     val result = mutableListOf<OutputRouteInfo>()
     for (device in devices) {
+        // Exclude SCO (voice-call mono route) so Bluetooth earbuds don't appear twice
         val (typeLabel, icon, isExternal) = when (device.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            -> Triple("Bluetooth", Icons.Filled.BluetoothAudio, true)
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> Triple("Bluetooth", Icons.Filled.BluetoothAudio, true)
             AudioDeviceInfo.TYPE_BLE_HEADSET,
             AudioDeviceInfo.TYPE_BLE_SPEAKER,
             -> Triple("Bluetooth LE", Icons.Filled.BluetoothAudio, true)
@@ -195,8 +196,9 @@ private fun readOutputRoutes(context: Context): List<OutputRouteInfo> {
         } else {
             typeLabel
         }
-        if (seen.add("$typeLabel:$label")) {
+        if (seen.add("$typeLabel:${label.lowercase()}")) {
             result += OutputRouteInfo(
+                deviceId = device.id,
                 label = label,
                 detail = if (isExternal) typeLabel else "Built-in output",
                 icon = icon,
@@ -207,18 +209,33 @@ private fun readOutputRoutes(context: Context): List<OutputRouteInfo> {
     return result.sortedByDescending { it.isExternal }
 }
 
-fun activeAudioOutputIcon(context: Context): ImageVector {
+fun activeAudioOutputInfo(context: Context, selectedDeviceId: Int? = null): Pair<ImageVector, String> {
     val routes = runCatching { readOutputRoutes(context) }.getOrDefault(emptyList())
-    return routes.firstOrNull { it.isExternal }?.icon ?: Icons.Filled.Speaker
+    val active = selectedDeviceId?.let { id -> routes.firstOrNull { it.deviceId == id } }
+        ?: routes.firstOrNull()
+    return if (active != null) {
+        active.icon to active.label
+    } else {
+        Icons.Filled.Speaker to "Phone speaker"
+    }
 }
+
+fun activeAudioOutputIcon(context: Context, selectedDeviceId: Int? = null): ImageVector =
+    activeAudioOutputInfo(context, selectedDeviceId).first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioOutputSheet(
+    selectedDeviceId: Int?,
+    onSelectDevice: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val routes = remember { runCatching { readOutputRoutes(context) }.getOrDefault(emptyList()) }
+    val routes = remember(selectedDeviceId) {
+        runCatching { readOutputRoutes(context) }.getOrDefault(emptyList())
+    }
+    val activeId = selectedDeviceId?.takeIf { id -> routes.any { it.deviceId == id } }
+        ?: routes.firstOrNull()?.deviceId
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -243,25 +260,31 @@ fun AudioOutputSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                routes.forEachIndexed { idx, route ->
-                    val likelyActive = idx == 0
+                routes.forEach { route ->
+                    val isActive = route.deviceId == activeId
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (likelyActive) {
+                        color = if (isActive) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                onSelectDevice(route.deviceId)
+                                onDismiss()
+                            },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = route.icon,
                                 contentDescription = null,
-                                tint = if (likelyActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.width(12.dp))
@@ -269,7 +292,7 @@ fun AudioOutputSheet(
                                 Text(
                                     text = route.label,
                                     style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (likelyActive) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -279,34 +302,19 @@ fun AudioOutputSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            if (isActive) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Filled.Check,
+                                    contentDescription = "Active output",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = {
-                    openSystemOutputSwitcher(context)
-                    onDismiss()
-                },
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("Switch output device", fontWeight = FontWeight.SemiBold)
-            }
         }
-    }
-}
-
-private fun openSystemOutputSwitcher(context: Context) {
-    val candidates = listOf(
-        Intent("com.android.settings.panel.action.MEDIA_OUTPUT"),
-        Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
-        Intent(Settings.ACTION_SOUND_SETTINGS),
-    )
-    for (intent in candidates) {
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(intent) }.isSuccess) return
     }
 }
 

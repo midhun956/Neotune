@@ -32,6 +32,7 @@ import com.example.neotune.playback.toSong
 import com.example.neotune.playback.toSongResult
 import com.example.neotune.playback.toggleAutoplay as controllerToggleAutoplay
 import com.example.neotune.playback.toggleShuffle as controllerToggleShuffle
+import com.example.neotune.playback.setPreferredAudioDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
@@ -491,6 +492,10 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleShuffle() {
         mediaController?.controllerToggleShuffle()
+    }
+
+    fun setAudioOutputDevice(deviceId: Int?) {
+        mediaController?.setPreferredAudioDevice(deviceId)
     }
 
     fun toggleAutoplay() {

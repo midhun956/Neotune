@@ -87,6 +87,7 @@ import com.example.neotune.ui.player.rememberPlayerArtwork
 import com.example.neotune.ui.player.rememberPlayerScrub
 import com.example.neotune.ui.components.NeotuneHaptics
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpandedPlayerSheet(
@@ -127,6 +128,7 @@ fun ExpandedPlayerSheet(
         mutableLongStateOf(LyricsCache.getOffsetMs(ctxForLyrics, song.videoId))
     }
     val autoplayEnabled by AppSettings.autoplay.collectAsStateWithLifecycle()
+    val selectedOutputDeviceId by com.example.neotune.playback.PlaybackService.preferredAudioDeviceId.collectAsStateWithLifecycle()
     val isShuffled = viewModel.isShuffled.value
     val playbackSong = viewModel.selectedPlaybackSong.value?.takeIf { it.videoId == song.videoId }
     val artists = remember(song.artist, playbackSong?.artists) {
@@ -314,14 +316,18 @@ fun ExpandedPlayerSheet(
         CompositionLocalProvider(LocalContentColor provides contentColor) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                 val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
-                val viewportHeight = maxHeight
-                val artSize = if (landscape) minOf(maxWidth * 0.36f, maxHeight - 64.dp, 320.dp)
-                    else minOf(maxWidth - 40.dp, maxHeight * 0.44f, 396.dp)
+                val artSize = if (landscape) minOf(maxWidth * 0.36f, maxHeight - 72.dp, 320.dp)
+                    else minOf(maxWidth - 48.dp, maxHeight * 0.45f, 404.dp)
                 val artScale by animateFloatAsState(
                     targetValue = if (isPlaying) 1f else 0.96f,
                     animationSpec = tween(durationMillis = 280, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)),
                     label = "artPauseScale",
                 )
+                val animSpeed = LocalAnimationSpeed.current
+                val reduceMotion = LocalReduceMotion.current
+                val switchEnterMs = scaledDurationMs(290, animSpeed, reduceMotion)
+                val switchExitMs = scaledDurationMs(190, animSpeed, reduceMotion)
+                val smoothEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                 val scroll = rememberScrollState()
                 val pull by rememberUpdatedState(onPull)
                 val finish by rememberUpdatedState(onPullEnd)
@@ -344,8 +350,8 @@ fun ExpandedPlayerSheet(
                                 scaleX = artScale
                                 scaleY = artScale
                             }
-                            .shadow(if (isPlaying) 14.dp else 6.dp, RoundedCornerShape(20.dp), clip = false)
-                            .clip(RoundedCornerShape(20.dp))
+                            .shadow(if (isPlaying) 16.dp else 6.dp, RoundedCornerShape(16.dp), clip = false)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(contentColor.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -364,6 +370,9 @@ fun ExpandedPlayerSheet(
 
                 @Composable
                 fun PlayerBottomControls(compact: Boolean) {
+                    val outputInfo = remember(context, selectedOutputDeviceId, showAudioOutput) {
+                        activeAudioOutputInfo(context, selectedOutputDeviceId)
+                    }
                     PlayerScrubberSection(
                         songId = song.videoId,
                         position = position,
@@ -372,7 +381,7 @@ fun ExpandedPlayerSheet(
                         secondaryContentColor = secondaryContentColor,
                         onSeek = onSeek,
                     )
-                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
+                    Spacer(Modifier.height(if (compact) 10.dp else 18.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -417,18 +426,18 @@ fun ExpandedPlayerSheet(
                         IconButton(onClick = {
                             NeotuneHaptics.playClick(view)
                             onPrevious()
-                        }, modifier = Modifier.size(48.dp)) {
+                        }, modifier = Modifier.size(50.dp)) {
                             Icon(
                                 Icons.Default.SkipPrevious,
                                 contentDescription = "Previous",
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(36.dp),
                                 tint = contentColor
                             )
                         }
                         IconButton(
                             onClick = onPlayPause,
                             modifier = Modifier
-                                .size(if (compact) 56.dp else 66.dp)
+                                .size(if (compact) 56.dp else 64.dp)
                                 .background(Color.White, CircleShape)
                         ) {
                             if (viewModel.isBuffering.value) {
@@ -437,17 +446,17 @@ fun ExpandedPlayerSheet(
                                 imageVector = playPauseIcon,
                                 contentDescription = playPauseDescription,
                                 tint = Color(0xFF1C1B1F),
-                                modifier = Modifier.size(if (compact) 36.dp else 42.dp)
+                                modifier = Modifier.size(if (compact) 34.dp else 40.dp)
                             )
                         }
                         IconButton(onClick = {
                             NeotuneHaptics.playClick(view)
                             onNext()
-                        }, modifier = Modifier.size(48.dp)) {
+                        }, modifier = Modifier.size(50.dp)) {
                             Icon(
                                 Icons.Default.SkipNext,
                                 contentDescription = "Next",
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(36.dp),
                                 tint = contentColor
                             )
                         }
@@ -473,8 +482,7 @@ fun ExpandedPlayerSheet(
                             }
                         }
                     }
-                    Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-                    val outputIcon = remember(context, showAudioOutput) { activeAudioOutputIcon(context) }
+                    Spacer(Modifier.height(if (compact) 8.dp else 14.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -503,8 +511,8 @@ fun ExpandedPlayerSheet(
                             showAudioOutput = true
                         }) {
                             Icon(
-                                imageVector = outputIcon,
-                                contentDescription = "Audio output",
+                                imageVector = outputInfo.first,
+                                contentDescription = "Audio output: ${outputInfo.second}",
                                 tint = secondaryContentColor,
                             )
                         }
@@ -519,279 +527,325 @@ fun ExpandedPlayerSheet(
                             )
                         }
                     }
+                    if (!compact) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = outputInfo.second,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = secondaryContentColor.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        NeotuneHaptics.playTick(view)
+                                        showAudioOutput = true
+                                    },
+                                ),
+                        )
+                    }
                 }
 
-                AnimatedContent(
-                    targetState = showLyrics,
-                    transitionSpec = {
-                        fadeIn(tween(240, easing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f))) togetherWith
-                            fadeOut(tween(180))
-                    },
-                    label = "playerLyricsSwitch",
-                ) { lyricsUp ->
-                    if (lyricsUp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(bottom = 8.dp),
-                        ) {
-                            // BitChord compact header when Lyrics are up: thumbnail taps back to player
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .draggable(
-                                        orientation = Orientation.Vertical,
-                                        state = rememberDraggableState { pull(it) },
-                                        onDragStopped = { finish(it) },
-                                    )
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
+                // Keep bottom controls anchored and stationary while only the upper panel animates between Now Playing and Lyrics
+                Column(modifier = Modifier.fillMaxSize()) {
+                    AnimatedContent(
+                        targetState = showLyrics,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        transitionSpec = {
+                            if (reduceMotion) {
+                                androidx.compose.animation.EnterTransition.None togetherWith
+                                    androidx.compose.animation.ExitTransition.None
+                            } else if (targetState) {
+                                (fadeIn(tween(switchEnterMs, easing = smoothEase)) +
+                                    androidx.compose.animation.slideInVertically(
+                                        tween(switchEnterMs, easing = smoothEase),
+                                    ) { it / 16 }) togetherWith
+                                    (fadeOut(tween(switchExitMs, easing = smoothEase)) +
+                                        androidx.compose.animation.slideOutVertically(
+                                            tween(switchExitMs, easing = smoothEase),
+                                        ) { -it / 20 })
+                            } else {
+                                (fadeIn(tween(switchEnterMs, easing = smoothEase)) +
+                                    androidx.compose.animation.slideInVertically(
+                                        tween(switchEnterMs, easing = smoothEase),
+                                    ) { -it / 16 }) togetherWith
+                                    (fadeOut(tween(switchExitMs, easing = smoothEase)) +
+                                        androidx.compose.animation.slideOutVertically(
+                                            tween(switchExitMs, easing = smoothEase),
+                                        ) { it / 20 })
+                            }
+                        },
+                        label = "playerLyricsSwitch",
+                    ) { lyricsUp ->
+                        if (lyricsUp) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                // BitChord compact header when Lyrics are up: thumbnail taps back to player
+                                Row(
                                     modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(contentColor.copy(alpha = 0.14f))
-                                        .clickable {
-                                            NeotuneHaptics.playTick(view)
-                                            showLyrics = false
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Default.MusicNote, null, tint = secondaryContentColor)
-                                    if (compactArtRequest != null) {
-                                        AsyncImage(
-                                            model = compactArtRequest,
-                                            contentDescription = "Show artwork",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.width(14.dp))
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable {
-                                            NeotuneHaptics.playTick(view)
-                                            showLyrics = false
-                                        },
-                                ) {
-                                    Text(
-                                        text = song.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = song.artist ?: "Unknown Artist",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color.White.copy(alpha = 0.65f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                IconButton(onClick = {
-                                    NeotuneHaptics.playTick(view)
-                                    onLike()
-                                }) {
-                                    Icon(
-                                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                        contentDescription = "Like",
-                                        tint = if (isLiked) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
-                                    )
-                                }
-                                IconButton(onClick = {
-                                    NeotuneHaptics.playTick(view)
-                                    showMenu = true
-                                }) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "More",
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                    )
-                                }
-                            }
-
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                SyncedLyricsPanel(
-                                    lines = lyricLines,
-                                    isLoading = lyricsLoading,
-                                    error = lyricsError,
-                                    sourceLabel = lyricsSource,
-                                    position = position,
-                                    isPlaying = isPlaying,
-                                    offsetMs = lyricsOffsetMs,
-                                    onOffsetChange = { newOffset ->
-                                        lyricsOffsetMs = newOffset
-                                        LyricsCache.setOffsetMs(ctxForLyrics, song.videoId, newOffset)
-                                    },
-                                    onSeekToLine = { targetMs -> onSeek(targetMs) },
-                                    onRetry = {
-                                        lyricLines = emptyList()
-                                        lyricsReloadKey++
-                                    },
-                                    onChangeProvider = { showLyricsProviders = true },
-                                )
-                            }
-
-                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                                PlayerBottomControls(compact = true)
-                            }
-                        }
-                    } else {
-                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                            if (landscape) {
-                                Column(
-                                    Modifier
-                                        .weight(0.85f)
+                                        .fillMaxWidth()
                                         .draggable(
-                                            state = rememberDraggableState { pull(it) },
                                             orientation = Orientation.Vertical,
-                                            onDragStopped = { finish(it) }
+                                            state = rememberDraggableState { pull(it) },
+                                            onDragStopped = { finish(it) },
                                         )
-                                        .padding(start = 16.dp, end = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center,
+                                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    IconButton(
-                                        onClick = onClose,
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player")
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    artworkBox()
-                                }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .nestedScroll(sheetScroll)
-                                    .verticalScroll(scroll)
-                                    .heightIn(min = viewportHeight)
-                                    .padding(horizontal = 24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                if (!landscape) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = 4.dp, bottom = 8.dp),
+                                            .size(50.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(contentColor.copy(alpha = 0.14f))
+                                            .clickable {
+                                                NeotuneHaptics.playTick(view)
+                                                showLyrics = false
+                                            },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        IconButton(
-                                            onClick = onClose,
-                                            modifier = Modifier.size(36.dp),
-                                        ) {
-                                            Icon(
-                                                Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Close player",
-                                                tint = secondaryContentColor,
+                                        Icon(Icons.Default.MusicNote, null, tint = secondaryContentColor)
+                                        if (compactArtRequest != null) {
+                                            AsyncImage(
+                                                model = compactArtRequest,
+                                                contentDescription = "Show artwork",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                         }
                                     }
-                                    artworkBox()
-                                    Spacer(Modifier.height(24.dp))
-                                } else {
-                                    Spacer(Modifier.weight(1f))
-                                }
-
-                                // BitChord-style metadata row: title + artist left, Like + 3-dot right
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                    Spacer(Modifier.width(14.dp))
                                     Column(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalAlignment = Alignment.Start,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                NeotuneHaptics.playTick(view)
+                                                showLyrics = false
+                                            },
                                     ) {
                                         Text(
                                             text = song.title,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.headlineSmall,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = contentColor,
-                                            textAlign = TextAlign.Start,
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(
-                                            text = song.artist ?: "Unknown Artist",
+                                            color = Color.White,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = secondaryContentColor,
-                                            textAlign = TextAlign.Start,
-                                            modifier = Modifier.clickable {
-                                                NeotuneHaptics.playTick(view)
-                                                openArtist()
-                                            },
+                                        )
+                                        Text(
+                                            text = song.artist ?: "Unknown Artist",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    IconButton(
-                                        onClick = {
-                                            NeotuneHaptics.playTick(view)
-                                            onLike()
-                                        },
-                                    ) {
+                                    IconButton(onClick = {
+                                        NeotuneHaptics.playTick(view)
+                                        onLike()
+                                    }) {
                                         Icon(
                                             imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                            contentDescription = if (isLiked) "Unlike" else "Like",
-                                            tint = if (isLiked) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.88f),
+                                            contentDescription = "Like",
+                                            tint = if (isLiked) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
                                         )
                                     }
-                                    IconButton(
-                                        onClick = {
-                                            NeotuneHaptics.playTick(view)
-                                            showMenu = true
-                                        },
-                                    ) {
+                                    IconButton(onClick = {
+                                        NeotuneHaptics.playTick(view)
+                                        showMenu = true
+                                    }) {
                                         Icon(
                                             imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "More options",
-                                            tint = contentColor.copy(alpha = 0.88f),
+                                            contentDescription = "More",
+                                            tint = Color.White.copy(alpha = 0.85f),
                                         )
                                     }
                                 }
 
-                                if (viewModel.playbackFailed.value) {
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(
-                                        "This track could not be played. Tap play to retry.",
-                                        color = contentColor,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        textAlign = TextAlign.Start,
-                                        modifier = Modifier.fillMaxWidth(),
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    SyncedLyricsPanel(
+                                        lines = lyricLines,
+                                        isLoading = lyricsLoading,
+                                        error = lyricsError,
+                                        sourceLabel = lyricsSource,
+                                        position = position,
+                                        isPlaying = isPlaying,
+                                        offsetMs = lyricsOffsetMs,
+                                        onOffsetChange = { newOffset ->
+                                            lyricsOffsetMs = newOffset
+                                            LyricsCache.setOffsetMs(ctxForLyrics, song.videoId, newOffset)
+                                        },
+                                        onSeekToLine = { targetMs -> onSeek(targetMs) },
+                                        onRetry = {
+                                            lyricLines = emptyList()
+                                            lyricsReloadKey++
+                                        },
+                                        onChangeProvider = { showLyricsProviders = true },
                                     )
                                 }
-
-                                if (!landscape) {
-                                    Spacer(Modifier.weight(1f))
-                                } else {
-                                    Spacer(Modifier.height(12.dp))
+                            }
+                        } else {
+                            Row(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 24.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (landscape) {
+                                    Column(
+                                        Modifier
+                                            .weight(0.85f)
+                                            .draggable(
+                                                state = rememberDraggableState { pull(it) },
+                                                orientation = Orientation.Vertical,
+                                                onDragStopped = { finish(it) },
+                                            )
+                                            .padding(end = 16.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        IconButton(
+                                            onClick = onClose,
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Close player")
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        artworkBox()
+                                    }
                                 }
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .nestedScroll(sheetScroll)
+                                        .verticalScroll(scroll),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    if (!landscape) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 2.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            IconButton(
+                                                onClick = onClose,
+                                                modifier = Modifier.size(32.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = "Close player",
+                                                    tint = secondaryContentColor,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        artworkBox()
+                                        Spacer(Modifier.height(28.dp))
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
 
-                                CurrentLyricStrip(
-                                    lines = lyricLines,
-                                    position = position,
-                                    isPlaying = isPlaying,
-                                    offsetMs = lyricsOffsetMs,
-                                    isLoading = lyricsLoading,
-                                    lyricsUnavailable = lyricsError != null && lyricLines.isEmpty(),
-                                    onClick = {
-                                        NeotuneHaptics.playTick(view)
-                                        showLyrics = true
-                                    },
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                PlayerBottomControls(compact = false)
-                                Spacer(Modifier.height(if (landscape) 12.dp else 18.dp))
+                                    // BitChord-style metadata row: title + artist left, Like + 3-dot right
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.Start,
+                                        ) {
+                                            Text(
+                                                text = song.title,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.headlineSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = contentColor,
+                                                textAlign = TextAlign.Start,
+                                            )
+                                            Spacer(Modifier.height(2.dp))
+                                            Text(
+                                                text = song.artist ?: "Unknown Artist",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = secondaryContentColor,
+                                                textAlign = TextAlign.Start,
+                                                modifier = Modifier.clickable {
+                                                    NeotuneHaptics.playTick(view)
+                                                    openArtist()
+                                                },
+                                            )
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        IconButton(
+                                            onClick = {
+                                                NeotuneHaptics.playTick(view)
+                                                onLike()
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                                contentDescription = if (isLiked) "Unlike" else "Like",
+                                                tint = if (isLiked) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.88f),
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                NeotuneHaptics.playTick(view)
+                                                showMenu = true
+                                            },
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = "More options",
+                                                tint = contentColor.copy(alpha = 0.88f),
+                                            )
+                                        }
+                                    }
+
+                                    if (viewModel.playbackFailed.value) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            "This track could not be played. Tap play to retry.",
+                                            color = contentColor,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            textAlign = TextAlign.Start,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(14.dp))
+                                    CurrentLyricStrip(
+                                        lines = lyricLines,
+                                        position = position,
+                                        isPlaying = isPlaying,
+                                        offsetMs = lyricsOffsetMs,
+                                        isLoading = lyricsLoading,
+                                        lyricsUnavailable = lyricsError != null && lyricLines.isEmpty(),
+                                        onClick = {
+                                            NeotuneHaptics.playTick(view)
+                                            showLyrics = true
+                                        },
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                }
                             }
                         }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 4.dp, bottom = if (landscape) 10.dp else 18.dp),
+                    ) {
+                        PlayerBottomControls(compact = showLyrics || landscape)
                     }
                 }
             }
@@ -1214,6 +1268,11 @@ fun ExpandedPlayerSheet(
 
     if (showAudioOutput) {
         AudioOutputSheet(
+            selectedDeviceId = selectedOutputDeviceId,
+            onSelectDevice = { deviceId ->
+                NeotuneHaptics.playTick(view)
+                viewModel.setAudioOutputDevice(deviceId)
+            },
             onDismiss = { showAudioOutput = false },
         )
     }
@@ -1800,36 +1859,79 @@ private fun PlayerScrubberSection(
     onSeek: (Long) -> Unit,
 ) {
     val scrub = rememberPlayerScrub(songId, position, duration)
-    val fraction = scrub.shown(position.positionMs, duration)
+    val fraction = scrub.shown(position.positionMs, duration).coerceIn(0f, 1f)
     val shownMs = if (duration > 0L) (fraction * duration).toLong() else 0L
-    Slider(
-        value = fraction,
-        enabled = duration > 0L,
-        onValueChange = scrub::drag,
-        onValueChangeFinished = {
-            scrub.release { targetFraction ->
-                if (duration > 0L) onSeek((targetFraction * duration).toLong())
-            }
-        },
-        valueRange = 0f..1f,
-        modifier = Modifier.fillMaxWidth(),
-        colors = SliderDefaults.colors(
-            activeTrackColor = contentColor,
-            inactiveTrackColor = contentColor.copy(alpha = 0.24f),
-            thumbColor = contentColor,
-        ),
+    val remainingMs = if (duration > 0L) (duration - shownMs).coerceAtLeast(0L) else 0L
+    var isDragging by remember { mutableStateOf(false) }
+    var trackWidthPx by remember { mutableFloatStateOf(1f) }
+    val barHeight by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isDragging) 10.dp else 6.dp,
+        animationSpec = tween(durationMillis = 150),
+        label = "scrubberHeight",
     )
-    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-        Text(
-            formatTime(shownMs),
-            style = MaterialTheme.typography.bodySmall,
-            color = secondaryContentColor,
-        )
-        Text(
-            formatTime(duration),
-            style = MaterialTheme.typography.bodySmall,
-            color = secondaryContentColor,
-        )
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .pointerInput(songId, duration) {
+                    if (duration <= 0L) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val down = awaitPointerEvent().changes.firstOrNull() ?: continue
+                            if (!down.pressed) continue
+                            trackWidthPx = size.width.toFloat().coerceAtLeast(1f)
+                            isDragging = true
+                            scrub.drag((down.position.x / trackWidthPx).coerceIn(0f, 1f))
+                            down.consume()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull() ?: break
+                                if (!change.pressed) {
+                                    isDragging = false
+                                    scrub.release { targetFraction ->
+                                        onSeek((targetFraction * duration).toLong())
+                                    }
+                                    break
+                                }
+                                scrub.drag((change.position.x / trackWidthPx).coerceIn(0f, 1f))
+                                change.consume()
+                            }
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(barHeight)
+                    .clip(CircleShape)
+                    .background(contentColor.copy(alpha = 0.24f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(contentColor.copy(alpha = if (isDragging) 1f else 0.90f)),
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Text(
+                formatTime(shownMs),
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryContentColor.copy(alpha = 0.78f),
+            )
+            Text(
+                if (duration > 0L) "-${formatTime(remainingMs)}" else "0:00",
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryContentColor.copy(alpha = 0.78f),
+            )
+        }
     }
 }
 

@@ -48,10 +48,12 @@ const val ACTION_CANCEL_SLEEP_TIMER = "com.example.neotune.ACTION_CANCEL_SLEEP_T
 const val ACTION_CLEAR_USER_QUEUE = "com.example.neotune.ACTION_CLEAR_USER_QUEUE"
 const val ACTION_REPLAY_FROM_HISTORY = "com.example.neotune.ACTION_REPLAY_FROM_HISTORY"
 const val ACTION_UNDO_QUEUE = "com.example.neotune.ACTION_UNDO_QUEUE"
+const val ACTION_SET_AUDIO_DEVICE = "com.example.neotune.ACTION_SET_AUDIO_DEVICE"
 
 const val EXTRA_SLEEP_MINUTES = "sleep_minutes"
 const val EXTRA_SLEEP_END_OF_TRACK = "sleep_end_of_track"
 const val EXTRA_TARGET_INDEX = "target_index"
+const val EXTRA_AUDIO_DEVICE_ID = "audio_device_id"
 
 const val EXTRA_VIDEO_ID = "neotune_video_id"
 const val EXTRA_DURATION_TEXT = "neotune_duration_text"
@@ -525,4 +527,11 @@ fun MediaController.cycleRepeatMode() {
         Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
         else -> Player.REPEAT_MODE_OFF
     }
+}
+
+fun MediaController.setPreferredAudioDevice(deviceId: Int?) {
+    sendCustomCommand(
+        SessionCommand(ACTION_SET_AUDIO_DEVICE, Bundle.EMPTY),
+        bundleOf(EXTRA_AUDIO_DEVICE_ID to (deviceId ?: -1)),
+    )
 }

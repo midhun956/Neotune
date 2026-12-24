@@ -6,8 +6,16 @@ package com.example.neotune.playback
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.core.os.bundleOf
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -147,6 +155,20 @@ class PlaybackService : MediaSessionService() {
 
         restorePlaybackState()
         updateLikeButtonLayout()
+        getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(
+            audioDeviceCallback,
+            Handler(Looper.getMainLooper()),
+        )
+    }
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+            val activeId = _preferredAudioDeviceId.value ?: return
+            if (removedDevices.any { it.id == activeId }) {
+                exoPlayer.setPreferredAudioDevice(null)
+                _preferredAudioDeviceId.value = null
+            }
+        }
     }
 
     private fun syncDspSettings() {
@@ -339,6 +361,7 @@ class PlaybackService : MediaSessionService() {
                 .add(SessionCommand(ACTION_CANCEL_SLEEP_TIMER, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_CLEAR_USER_QUEUE, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_REPLAY_FROM_HISTORY, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_SET_AUDIO_DEVICE, Bundle.EMPTY))
                 .build()
             return Futures.immediateFuture(builder.setAvailableSessionCommands(sessionCommands).build())
         }
@@ -386,6 +409,22 @@ class PlaybackService : MediaSessionService() {
                         QueueCoordinator.replayFromHistory(exoPlayer, targetIdx)
                         if (!exoPlayer.isPlaying) exoPlayer.play()
                     }
+                }
+                ACTION_SET_AUDIO_DEVICE -> {
+                    val deviceId = args.getInt(EXTRA_AUDIO_DEVICE_ID, -1)
+                    val audioManager = getSystemService(AudioManager::class.java)
+                    val target = if (deviceId > 0) {
+                        audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                            ?.firstOrNull { it.id == deviceId }
+                    } else {
+                        null
+                    }
+                    exoPlayer.setPreferredAudioDevice(target)
+                    _preferredAudioDeviceId.value = target?.id
+                    TrackLog.i(
+                        TAG,
+                        "Audio output switched to ${target?.productName ?: target?.type ?: "system default"}",
+                    )
                 }
             }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -674,6 +713,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioDeviceCallback)
         savePlaybackStateNow()
         sleepTimerJob?.cancel()
         autoplayJob?.cancel()
@@ -697,5 +737,8 @@ class PlaybackService : MediaSessionService() {
         private const val KEY_POSITION_MS = "position_ms"
         private const val KEY_REPEAT_MODE = "repeat_mode"
         private const val KEY_SHUFFLE = "shuffle"
+
+        private val _preferredAudioDeviceId = MutableStateFlow<Int?>(null)
+        val preferredAudioDeviceId: StateFlow<Int?> = _preferredAudioDeviceId.asStateFlow()
     }
 }
