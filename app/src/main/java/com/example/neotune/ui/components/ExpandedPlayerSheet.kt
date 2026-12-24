@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.neotune.SearchViewModel
@@ -390,7 +391,7 @@ fun ExpandedPlayerSheet(
                         secondaryContentColor = secondaryContentColor,
                         onSeek = onSeek,
                     )
-                    Spacer(Modifier.height(if (compact) 10.dp else 14.dp))
+                    Spacer(Modifier.height(if (compact) 10.dp else 18.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -491,7 +492,7 @@ fun ExpandedPlayerSheet(
                             }
                         }
                     }
-                    Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+                    Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -817,12 +818,20 @@ fun ExpandedPlayerSheet(
                             val upperW = maxWidth
                             val upperH = maxHeight
                             val topChevronH = 34.dp
-                            val metaReserveH = 114.dp
-                            val artStartSize = minOf(upperW - 48.dp, (upperH - topChevronH - metaReserveH - 40.dp).coerceAtLeast(180.dp), 400.dp)
+                            var metaHeightPx by remember(song.videoId) {
+                                mutableIntStateOf(with(densityLocal) { 94.dp.roundToPx() })
+                            }
+                            val metaHeightDp = with(densityLocal) { metaHeightPx.toDp() }
+                            val artToMetaGap = 32.dp
+                            val artStartSize = minOf(
+                                upperW - 48.dp,
+                                (upperH - topChevronH - metaHeightDp - artToMetaGap - 16.dp).coerceAtLeast(180.dp),
+                                384.dp,
+                            )
                             val artStartX = (upperW - artStartSize) / 2f
-                            val freeSpace = (upperH - topChevronH - artStartSize - metaReserveH).coerceAtLeast(16.dp)
-                            val artStartY = topChevronH + (freeSpace * 0.28f)
-                            val metaStartY = (upperH - metaReserveH - 2.dp).coerceAtLeast(artStartY + artStartSize + 24.dp)
+                            val freeSpace = (upperH - topChevronH - artStartSize - metaHeightDp - artToMetaGap).coerceAtLeast(0.dp)
+                            val artStartY = topChevronH + (freeSpace * 0.25f)
+                            val metaStartY = (upperH - metaHeightDp).coerceAtLeast(artStartY + artStartSize + 20.dp)
 
                             val thumbSize = 50.dp
                             val artEndX = 20.dp
@@ -953,7 +962,12 @@ fun ExpandedPlayerSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .offset(y = currentMetaY)
-                                    .padding(start = currentMetaX, end = currentMetaEndPad),
+                                    .padding(start = currentMetaX, end = currentMetaEndPad)
+                                    .onSizeChanged { size ->
+                                        if (t < 0.01f && size.height > 0 && size.height != metaHeightPx) {
+                                            metaHeightPx = size.height
+                                        }
+                                    },
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1044,7 +1058,7 @@ fun ExpandedPlayerSheet(
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
-                                        Spacer(Modifier.height(12.dp))
+                                        Spacer(Modifier.height(8.dp))
                                         CurrentLyricStrip(
                                             lines = lyricLines,
                                             position = position,
@@ -1067,7 +1081,7 @@ fun ExpandedPlayerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp)
-                            .padding(top = 2.dp, bottom = if (landscape) 10.dp else 32.dp),
+                            .padding(top = 0.dp, bottom = if (landscape) 10.dp else 24.dp),
                     ) {
                         PlayerBottomControls(compact = showLyrics || landscape)
                     }
@@ -2245,7 +2259,7 @@ private fun PlayerScrubberSection(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
+                .height(20.dp)
                 .pointerInput(songId, duration) {
                     if (duration <= 0L) return@pointerInput
                     awaitPointerEventScope {
@@ -2290,7 +2304,7 @@ private fun PlayerScrubberSection(
                 )
             }
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Text(
                 formatTime(shownMs),
