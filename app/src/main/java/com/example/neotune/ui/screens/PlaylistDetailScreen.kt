@@ -539,8 +539,14 @@ private fun PlaylistSongRow(
     val moveDrag by rememberUpdatedState(onDrag)
     val endDrag by rememberUpdatedState(onDragEnd)
 
+    com.example.neotune.ui.components.SwipeableSongRow(
+        song = song,
+        viewModel = viewModel,
+        enabled = isLocked,
+        modifier = modifier,
+    ) {
     Row(
-            modifier = modifier
+            modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
                         translationY = if (isDragging) dragOffset else 0f
@@ -665,6 +671,7 @@ private fun PlaylistSongRow(
                 )
             }
         }
+    }
     }
 
     if (showOptionsSheet) {

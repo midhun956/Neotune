@@ -223,6 +223,14 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
     private val _recentSearches = mutableStateOf<List<String>>(emptyList())
     val recentSearches: State<List<String>> = _recentSearches
 
+    // --- Saved Library Albums & Artists ---
+    private val _savedAlbums = mutableStateOf<List<AlbumResult>>(emptyList())
+    val savedAlbums: State<List<AlbumResult>> = _savedAlbums
+    private val _savedArtists = mutableStateOf<List<ArtistResult>>(emptyList())
+    val savedArtists: State<List<ArtistResult>> = _savedArtists
+    val currentAlbumBrowseId: String? get() = lastAlbumBrowseId
+    val currentArtistBrowseId: String? get() = lastArtistBrowseId
+
     // --- Home Feed Repository & State ---
     val chartCountry = mutableStateOf(LocalStorage.loadChartCountry(ctx))
     private val homeFeedRepository = HomeFeedRepository(
@@ -300,10 +308,16 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                 preferCountryQuickPicks = config.lastPlayCountry != null && config.lastPlayCountry != currentCountry,
             )
 
-            val playlists = withContext(Dispatchers.IO) {
-                LocalStorage.loadPlaylists(ctx)
+            val (playlists, savedAlbumsList, savedArtistsList) = withContext(Dispatchers.IO) {
+                Triple(
+                    LocalStorage.loadPlaylists(ctx),
+                    LocalStorage.loadSavedAlbums(ctx),
+                    LocalStorage.loadSavedArtists(ctx),
+                )
             }
             _playlists.value = playlists
+            _savedAlbums.value = savedAlbumsList
+            _savedArtists.value = savedArtistsList
             updatePlaylistSongCounts()
             refreshCacheStats()
         }
@@ -1243,6 +1257,84 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun isAlbumSaved(browseId: String?, title: String? = null): Boolean {
+        val current = _savedAlbums.value
+        return when {
+            !browseId.isNullOrBlank() -> current.any { it.browseId == browseId }
+            !title.isNullOrBlank() -> current.any { it.title.equals(title, ignoreCase = true) }
+            else -> false
+        }
+    }
+
+    fun toggleSaveAlbum(details: AlbumDetails, browseId: String?) {
+        val current = _savedAlbums.value.toMutableList()
+        val existingIdx = current.indexOfFirst {
+            (!browseId.isNullOrBlank() && it.browseId == browseId) ||
+                (it.title.equals(details.title, ignoreCase = true) && it.artists.equals(details.artist, ignoreCase = true))
+        }
+        val added = if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            false
+        } else {
+            current.add(
+                0,
+                AlbumResult(
+                    title = details.title,
+                    artists = details.artist,
+                    year = details.year,
+                    thumbnailUrl = details.thumbnailUrl,
+                    browseId = browseId,
+                ),
+            )
+            true
+        }
+        _savedAlbums.value = current
+        LocalStorage.saveSavedAlbums(ctx, current)
+        android.widget.Toast.makeText(
+            ctx,
+            if (added) "Added album to Library" else "Removed album from Library",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    fun isArtistSaved(browseId: String?, name: String? = null): Boolean {
+        val current = _savedArtists.value
+        return when {
+            !browseId.isNullOrBlank() -> current.any { it.browseId == browseId }
+            !name.isNullOrBlank() -> current.any { it.name.equals(name, ignoreCase = true) }
+            else -> false
+        }
+    }
+
+    fun toggleSaveArtist(details: ArtistDetails, browseId: String?) {
+        val current = _savedArtists.value.toMutableList()
+        val existingIdx = current.indexOfFirst {
+            (!browseId.isNullOrBlank() && it.browseId == browseId) ||
+                it.name.equals(details.name, ignoreCase = true)
+        }
+        val added = if (existingIdx >= 0) {
+            current.removeAt(existingIdx)
+            false
+        } else {
+            current.add(
+                0,
+                ArtistResult(
+                    name = details.name,
+                    thumbnailUrl = details.thumbnailUrl,
+                    browseId = browseId,
+                ),
+            )
+            true
+        }
+        _savedArtists.value = current
+        LocalStorage.saveSavedArtists(ctx, current)
+        android.widget.Toast.makeText(
+            ctx,
+            if (added) "Following ${details.name}" else "Unfollowed ${details.name}",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+    }
+
     fun reloadLibrary() {
         viewModelScope.launch {
             val (liked, playlists, recent) = withContext(Dispatchers.IO) {
@@ -1252,9 +1344,14 @@ class SearchViewModel(application: Application) : AndroidViewModel(application) 
                     LocalStorage.loadRecentlyPlayed(ctx),
                 )
             }
+            val (albums, artists) = withContext(Dispatchers.IO) {
+                LocalStorage.loadSavedAlbums(ctx) to LocalStorage.loadSavedArtists(ctx)
+            }
             _likedSongs.value = liked
             _playlists.value = playlists
             _recentlyPlayed.value = recent
+            _savedAlbums.value = albums
+            _savedArtists.value = artists
             updatePlaylistSongCounts()
             homeFeedRepository.updateHistory(recent, liked, viewModelScope)
         }

@@ -291,6 +291,42 @@ fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                                     }
                                 }
                             }
+                            val savedAlbums by viewModel.savedAlbums
+                            val albumBrowseId = viewModel.currentAlbumBrowseId
+                            val isSaved = remember(savedAlbums, albumBrowseId, details.title) {
+                                viewModel.isAlbumSaved(albumBrowseId, details.title)
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            val saveInteraction = remember { MutableInteractionSource() }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    viewModel.toggleSaveAlbum(details, albumBrowseId)
+                                },
+                                shape = RoundedCornerShape(50),
+                                interactionSource = saveInteraction,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .mochyPressScale(saveInteraction, 0.97f),
+                                contentPadding = PaddingValues(vertical = 10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isSaved) {
+                                        Icons.Default.CheckCircle
+                                    } else {
+                                        androidx.compose.material.icons.Icons.Default.Album
+                                    },
+                                    contentDescription = null,
+                                    tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isSaved) "In library" else "Add to library",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                             details.description?.takeIf { it.isNotBlank() }?.let { desc ->
                                 Spacer(Modifier.height(14.dp))
                                 Surface(
@@ -326,24 +362,30 @@ fun AlbumDetailScreen(viewModel: SearchViewModel, onBack: () -> Unit) {
                     ) { index, track ->
                         val isPlayingThis = selectedSong?.videoId == track.videoId
                         val isDownloaded = downloadedSongs.containsKey(track.videoId)
-                        AlbumTrackRowItem(
-                            track = track,
-                            trackNumber = index + 1,
-                            fallbackArtist = details.artist,
-                            isCurrentTrack = isPlayingThis,
-                            isDownloaded = isDownloaded,
-                            onClick = { viewModel.playAlbumSong(details, index) },
-                            onMoreClick = {
-                                optionsSong = SongResult(
-                                    title = track.title,
-                                    artist = track.artists ?: details.artist,
-                                    thumbnailUrl = details.thumbnailUrl,
-                                    videoId = track.videoId,
-                                    album = details.title,
-                                    duration = track.duration,
-                                )
-                            },
-                        )
+                        val trackSong = remember(track, details) {
+                            SongResult(
+                                title = track.title,
+                                artist = track.artists ?: details.artist,
+                                thumbnailUrl = details.thumbnailUrl,
+                                videoId = track.videoId,
+                                album = details.title,
+                                duration = track.duration,
+                            )
+                        }
+                        com.example.neotune.ui.components.SwipeableSongRow(
+                            song = trackSong,
+                            viewModel = viewModel,
+                        ) {
+                            AlbumTrackRowItem(
+                                track = track,
+                                trackNumber = index + 1,
+                                fallbackArtist = details.artist,
+                                isCurrentTrack = isPlayingThis,
+                                isDownloaded = isDownloaded,
+                                onClick = { viewModel.playAlbumSong(details, index) },
+                                onMoreClick = { optionsSong = trackSong },
+                            )
+                        }
                     }
 
                     item(key = "album_clearance", contentType = "clearance") {

@@ -685,6 +685,63 @@ private fun PlaybackSettingsPage() {
             }
         }
 
+        val swipeRight by AppSettings.swipeRightAction.collectAsStateWithLifecycle()
+        val swipeLeft by AppSettings.swipeLeftAction.collectAsStateWithLifecycle()
+        SettingsGroup(title = "Swipe Actions") {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Choose what happens when you swipe a song row left or right.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Swipe right",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        com.example.neotune.data.settings.SwipeSongAction.entries.forEach { action ->
+                            FilterChip(
+                                selected = swipeRight == action,
+                                onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    AppSettings.setSwipeRightAction(action)
+                                },
+                                label = { Text(action.label) },
+                            )
+                        }
+                    }
+                }
+                SettingsDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Swipe left",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        com.example.neotune.data.settings.SwipeSongAction.entries.forEach { action ->
+                            FilterChip(
+                                selected = swipeLeft == action,
+                                onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    AppSettings.setSwipeLeftAction(action)
+                                },
+                                label = { Text(action.label) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         SettingsGroup(title = "Equalizer") {
             Column(Modifier.padding(16.dp)) {
                 Row(

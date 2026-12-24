@@ -169,45 +169,10 @@ fun HomeScreen(
                             )
                         }
 
-                        item(key = "home_trending_header", contentType = "section_header") {
-                            Column {
-                                Spacer(Modifier.height(12.dp))
-                                SectionHeader("Trending")
-                            }
-                        }
-
-                        item(key = "home_trending_carousel", contentType = "carousel") {
-                            when {
-                                state.trendingSongs.isNotEmpty() -> HomeCarousel(
-                                    songs = state.trendingSongs,
-                                    listState = trendingRowState,
-                                    artPx = cardArtPx,
-                                    carouselDescription = "trending_carousel",
-                                    onSongClick = onSongClick,
-                                    onSongLongClick = onSongLongClick,
-                                )
-                                state.isLoadingTrending -> ShelfCardsRowSkeleton()
-                                else -> Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        state.trendingError ?: "Trending tracks are unavailable.",
-                                        Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    TextButton(onClick = onRetry) { Text("Retry") }
-                                }
-                            }
-                        }
-
                         if (state.quickPicksSongs.isNotEmpty() || state.isLoadingQuickPicks) {
                             item(key = "home_quick_picks", contentType = "carousel") {
                                 Column {
-                                    Spacer(Modifier.height(20.dp))
+                                    Spacer(Modifier.height(12.dp))
                                     SectionHeader("Quick picks")
                                     if (state.quickPicksSongs.isEmpty()) {
                                         ShelfCardsRowSkeleton()
@@ -266,6 +231,41 @@ fun HomeScreen(
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        item(key = "home_trending_header", contentType = "section_header") {
+                            Column {
+                                Spacer(Modifier.height(20.dp))
+                                SectionHeader("Trending")
+                            }
+                        }
+
+                        item(key = "home_trending_carousel", contentType = "carousel") {
+                            when {
+                                state.trendingSongs.isNotEmpty() -> HomeCarousel(
+                                    songs = state.trendingSongs,
+                                    listState = trendingRowState,
+                                    artPx = cardArtPx,
+                                    carouselDescription = "trending_carousel",
+                                    onSongClick = onSongClick,
+                                    onSongLongClick = onSongLongClick,
+                                )
+                                state.isLoadingTrending -> ShelfCardsRowSkeleton()
+                                else -> Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        state.trendingError ?: "Trending tracks are unavailable.",
+                                        Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    TextButton(onClick = onRetry) { Text("Retry") }
                                 }
                             }
                         }

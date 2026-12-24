@@ -218,6 +218,7 @@ fun SongRowItem(
         var showOptionsSheet by remember { mutableStateOf(false) }
         val view = LocalView.current
 
+        SwipeableSongRow(song = song, viewModel = viewModel) {
         Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
@@ -325,6 +326,7 @@ fun SongRowItem(
                                 )
                         }
                 }
+        }
         }
 
         if (showOptionsSheet) {

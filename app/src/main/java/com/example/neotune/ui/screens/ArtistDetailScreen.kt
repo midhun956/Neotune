@@ -329,6 +329,39 @@ fun ArtistDetailScreen(
                                 Text("Shuffle", fontWeight = FontWeight.SemiBold)
                             }
                         }
+                        val savedArtists by viewModel.savedArtists
+                        val artistBrowseId = viewModel.currentArtistBrowseId
+                        val isFollowing = remember(savedArtists, artistBrowseId, details.name) {
+                            viewModel.isArtistSaved(artistBrowseId, details.name)
+                        }
+                        val followInteraction = remember { MutableInteractionSource() }
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = {
+                                NeotuneHaptics.playTick(view)
+                                viewModel.toggleSaveArtist(details, artistBrowseId)
+                            },
+                            shape = RoundedCornerShape(50),
+                            interactionSource = followInteraction,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .padding(bottom = 8.dp)
+                                .mochyPressScale(followInteraction, 0.97f),
+                            contentPadding = PaddingValues(vertical = 10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isFollowing) Icons.Default.CheckCircle else Icons.Default.Person,
+                                contentDescription = null,
+                                tint = if (isFollowing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isFollowing) "Following" else "Follow",
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isFollowing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
 
                     item(key = "artist_songs_header", contentType = "section_header") {
@@ -357,15 +390,20 @@ fun ArtistDetailScreen(
                         key = { index, song -> "${index}_${song.videoId}" },
                         contentType = { _, _ -> "artist_song_row" },
                     ) { index, song ->
-                        ArtistSongRow(
-                            rank = index + 1,
+                        com.example.neotune.ui.components.SwipeableSongRow(
                             song = song,
-                            fallbackArtist = details.name,
-                            isCurrentTrack = selectedSong?.videoId == song.videoId,
-                            isDownloaded = downloadedSongs.containsKey(song.videoId),
-                            onClick = { viewModel.playArtistSongs(details, startIndex = index) },
-                            onMoreClick = { optionsSong = song },
-                        )
+                            viewModel = viewModel,
+                        ) {
+                            ArtistSongRow(
+                                rank = index + 1,
+                                song = song,
+                                fallbackArtist = details.name,
+                                isCurrentTrack = selectedSong?.videoId == song.videoId,
+                                isDownloaded = downloadedSongs.containsKey(song.videoId),
+                                onClick = { viewModel.playArtistSongs(details, startIndex = index) },
+                                onMoreClick = { optionsSong = song },
+                            )
+                        }
                     }
                 }
 

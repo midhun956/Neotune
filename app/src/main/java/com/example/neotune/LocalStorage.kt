@@ -210,4 +210,38 @@ object LocalStorage {
         val encoded = json.encodeToString(ListSerializer(String.serializer()), normalized)
         prefs(context).edit().putString(KEY_RECENT_SEARCHES, encoded).apply()
     }
+
+    // --- Saved Albums (Library) ---
+    private const val KEY_SAVED_ALBUMS = "saved_albums"
+
+    fun loadSavedAlbums(context: Context): List<AlbumResult> {
+        val encoded = prefs(context).getString(KEY_SAVED_ALBUMS, null) ?: return emptyList()
+        return try {
+            json.decodeFromString(ListSerializer(AlbumResult.serializer()), encoded)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveSavedAlbums(context: Context, albums: List<AlbumResult>) {
+        val encoded = json.encodeToString(ListSerializer(AlbumResult.serializer()), albums)
+        prefs(context).edit().putString(KEY_SAVED_ALBUMS, encoded).apply()
+    }
+
+    // --- Saved / Followed Artists (Library) ---
+    private const val KEY_SAVED_ARTISTS = "saved_artists"
+
+    fun loadSavedArtists(context: Context): List<ArtistResult> {
+        val encoded = prefs(context).getString(KEY_SAVED_ARTISTS, null) ?: return emptyList()
+        return try {
+            json.decodeFromString(ListSerializer(ArtistResult.serializer()), encoded)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveSavedArtists(context: Context, artists: List<ArtistResult>) {
+        val encoded = json.encodeToString(ListSerializer(ArtistResult.serializer()), artists)
+        prefs(context).edit().putString(KEY_SAVED_ARTISTS, encoded).apply()
+    }
 }

@@ -388,6 +388,30 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
         },
         playerExpanded = showSheet,
     )
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(showSheet, showSettings, showAlbumDetail, showArtistDetail) {
+        if (showSheet || showSettings || showAlbumDetail || showArtistDetail) {
+            focusSearch = false
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
+    val suppressKeyboardOnResume by rememberUpdatedState(
+        showSheet || showSettings || showAlbumDetail || showArtistDetail || selectedTab != 2,
+    )
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME && suppressKeyboardOnResume) {
+                focusSearch = false
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val selectTab: (Int) -> Unit = remember(scrollConnection) {
         { index ->
             showAlbumDetail = false
@@ -398,8 +422,12 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                 showLikedSongs = false
                 showDownloads = false
             }
+            if (index != 2) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+            }
             selectedTab = index
-            focusSearch = index == 2
+            focusSearch = index == 2 && !showSheet
             scrollConnection.expand()
         }
     }
@@ -585,22 +613,31 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                                 )
                             }
                             2 -> YouTubeMusicSearchScreen(
-                                focusRequested = focusSearch,
+                                focusRequested = focusSearch && !showSheet && !showSettings && !showAlbumDetail && !showArtistDetail,
                                 onFocusHandled = { focusSearch = false },
                                 searchResults = viewModel.searchResults.value,
                                 isLoading = viewModel.isLoading.value,
                                 error = viewModel.error.value,
                                 onSongClick = { song ->
+                                    focusSearch = false
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
                                     viewModel.selectSong(song)
                                     showSheet = true
                                 },
                                 onArtistClick = { artist ->
+                                    focusSearch = false
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
                                     artist.browseId?.let {
                                         viewModel.loadArtistDetails(it)
                                         showArtistDetail = true
                                     }
                                 },
                                 onCollectionClick = { browseId ->
+                                    focusSearch = false
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
                                     viewModel.loadAlbumDetails(browseId)
                                     showAlbumDetail = true
                                 },
@@ -613,6 +650,14 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                                 },
                                 onLikedSongsClick = { showLikedSongs = true },
                                 onDownloadsClick = { showDownloads = true },
+                                onAlbumClick = { browseId ->
+                                    viewModel.loadAlbumDetails(browseId)
+                                    showAlbumDetail = true
+                                },
+                                onArtistClick = { browseId ->
+                                    viewModel.loadArtistDetails(browseId)
+                                    showArtistDetail = true
+                                },
                                 viewModel = viewModel,
                             )
                         }

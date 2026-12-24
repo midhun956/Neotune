@@ -16,6 +16,12 @@ enum class AudioQuality(val label: String, val maxKbps: Int) {
     BEST("Best Available", Int.MAX_VALUE),
 }
 
+enum class SwipeSongAction(val label: String) {
+    ADD_TO_QUEUE("Add to queue"),
+    PLAY_NEXT("Play next"),
+    OFF("Off"),
+}
+
 object AppSettings {
     private const val PREFS_NAME = "neotune_playback_settings"
     const val DEFAULT_CACHE_LIMIT_BYTES = 1024L * 1024 * 1024 // 1.0 GB
@@ -68,6 +74,12 @@ object AppSettings {
     private val _equalizerBandsDb = MutableStateFlow(List(10) { 0f })
     val equalizerBandsDb: StateFlow<List<Float>> = _equalizerBandsDb.asStateFlow()
 
+    private val _swipeRightAction = MutableStateFlow(SwipeSongAction.ADD_TO_QUEUE)
+    val swipeRightAction: StateFlow<SwipeSongAction> = _swipeRightAction.asStateFlow()
+
+    private val _swipeLeftAction = MutableStateFlow(SwipeSongAction.PLAY_NEXT)
+    val swipeLeftAction: StateFlow<SwipeSongAction> = _swipeLeftAction.asStateFlow()
+
     val effectiveAudioQuality: AudioQuality
         get() = _audioQuality.value
 
@@ -95,6 +107,13 @@ object AppSettings {
         _gaplessPlayback.value = p.getBoolean("gapless_playback", true)
         _equalizerEnabled.value = p.getBoolean("equalizer_enabled", false)
         _equalizerPreset.value = p.getString("equalizer_preset", "Flat") ?: "Flat"
+
+        _swipeRightAction.value = p.getString("swipe_right_action", null)
+            ?.let { runCatching { SwipeSongAction.valueOf(it) }.getOrNull() }
+            ?: SwipeSongAction.ADD_TO_QUEUE
+        _swipeLeftAction.value = p.getString("swipe_left_action", null)
+            ?.let { runCatching { SwipeSongAction.valueOf(it) }.getOrNull() }
+            ?: SwipeSongAction.PLAY_NEXT
 
         val bandsStr = p.getString("equalizer_bands", null)
         if (!bandsStr.isNullOrBlank()) {
@@ -193,6 +212,16 @@ object AppSettings {
             ?.putString("equalizer_preset", preset)
             ?.putString("equalizer_bands", bandsDb.joinToString(","))
             ?.apply()
+    }
+
+    fun setSwipeRightAction(action: SwipeSongAction) {
+        _swipeRightAction.value = action
+        prefs?.edit()?.putString("swipe_right_action", action.name)?.apply()
+    }
+
+    fun setSwipeLeftAction(action: SwipeSongAction) {
+        _swipeLeftAction.value = action
+        prefs?.edit()?.putString("swipe_left_action", action.name)?.apply()
     }
 
     fun parseCacheLimitBytes(limitStr: String): Long = when (limitStr) {

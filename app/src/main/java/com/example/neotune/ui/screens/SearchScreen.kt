@@ -122,7 +122,6 @@ fun YouTubeMusicSearchScreen(
     val selectedFilter by viewModel.selectedFilter
     val recentSearches by viewModel.recentSearches
     val recentlyPlayed by viewModel.recentlyPlayed
-    val homeState by viewModel.homeUiState.collectAsState()
     var focused by remember { mutableStateOf(false) }
 
     val focus = LocalFocusManager.current
@@ -151,13 +150,6 @@ fun YouTubeMusicSearchScreen(
         }
     }
     LaunchedEffect(query, selectedFilter) { listState.scrollToItem(0) }
-
-    val trendingSuggestions = remember(homeState.trendingSongs) {
-        homeState.trendingSongs
-            .mapNotNull { it.artist?.split(",")?.firstOrNull()?.trim()?.takeIf { name -> name.length in 2..28 } }
-            .distinctBy { it.lowercase() }
-            .take(8)
-    }
 
     val topResult = remember(searchResults, selectedFilter) {
         if (selectedFilter == "All") searchResults.firstOrNull() else null
@@ -328,7 +320,6 @@ fun YouTubeMusicSearchScreen(
             query.isBlank() -> {
                 SearchDiscoveryContent(
                     recentSearches = recentSearches,
-                    trendingSuggestions = trendingSuggestions,
                     recentlyPlayed = recentlyPlayed.take(5),
                     onSelectQuery = { selectedQuery ->
                         viewModel.searchQuery.value = selectedQuery
@@ -744,7 +735,6 @@ private fun TopResultCard(
 @Composable
 private fun SearchDiscoveryContent(
     recentSearches: List<String>,
-    trendingSuggestions: List<String>,
     recentlyPlayed: List<SongResult>,
     onSelectQuery: (String) -> Unit,
     onRemoveRecent: (String) -> Unit,
@@ -752,7 +742,7 @@ private fun SearchDiscoveryContent(
     onSongClick: (SongResult) -> Unit,
     viewModel: SearchViewModel,
 ) {
-    if (recentSearches.isEmpty() && trendingSuggestions.isEmpty() && recentlyPlayed.isEmpty()) {
+    if (recentSearches.isEmpty() && recentlyPlayed.isEmpty()) {
         CollectionStatus(
             Icons.Default.LibraryMusic,
             "Search your music",
@@ -828,66 +818,10 @@ private fun SearchDiscoveryContent(
             }
         }
 
-        if (trendingSuggestions.isNotEmpty()) {
-            item(key = "trending_suggestions") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Trending artists",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        trendingSuggestions.forEach { artist ->
-                            val interaction = remember { MutableInteractionSource() }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .mochyPressScale(interaction, 0.94f)
-                                    .clip(RoundedCornerShape(50))
-                                    .border(
-                                        0.5.dp,
-                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                                        RoundedCornerShape(50),
-                                    )
-                                    .clickable(
-                                        interactionSource = interaction,
-                                        indication = null,
-                                    ) { onSelectQuery(artist) },
-                            ) {
-                                Text(
-                                    text = artist,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         if (recentlyPlayed.isNotEmpty()) {
             item(key = "jump_back_in_header") {
                 Column {
-                    if (recentSearches.isNotEmpty() || trendingSuggestions.isNotEmpty()) {
+                    if (recentSearches.isNotEmpty()) {
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
                             modifier = Modifier.padding(bottom = 14.dp),
