@@ -191,6 +191,7 @@ fun ExpandedPlayerSheet(
                 artist = song.artist ?: "",
                 durationMs = duration,
                 album = song.album,
+                prioritizeSyllableSync = true,
             )
         }
         if (result != null && result.lines.isNotEmpty()) {
@@ -539,24 +540,30 @@ fun ExpandedPlayerSheet(
                     }
                     if (!compact) {
                         Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = outputInfo.second,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = secondaryContentColor.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = {
-                                        NeotuneHaptics.playTick(view)
-                                        showAudioOutput = true
-                                    },
-                                ),
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = outputInfo.second,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = secondaryContentColor.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            NeotuneHaptics.playTick(view)
+                                            showAudioOutput = true
+                                        },
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
 
@@ -819,10 +826,10 @@ fun ExpandedPlayerSheet(
                             val upperH = maxHeight
                             val topChevronH = 34.dp
                             var metaHeightPx by remember(song.videoId) {
-                                mutableIntStateOf(with(densityLocal) { 94.dp.roundToPx() })
+                                mutableIntStateOf(with(densityLocal) { 108.dp.roundToPx() })
                             }
                             val metaHeightDp = with(densityLocal) { metaHeightPx.toDp() }
-                            val artToMetaGap = 32.dp
+                            val artToMetaGap = 24.dp
                             val artStartSize = minOf(
                                 upperW - 48.dp,
                                 (upperH - topChevronH - metaHeightDp - artToMetaGap - 16.dp).coerceAtLeast(180.dp),
@@ -1058,7 +1065,7 @@ fun ExpandedPlayerSheet(
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
-                                        Spacer(Modifier.height(8.dp))
+                                        Spacer(Modifier.height(22.dp))
                                         CurrentLyricStrip(
                                             lines = lyricLines,
                                             position = position,

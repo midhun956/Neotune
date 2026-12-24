@@ -105,4 +105,39 @@ class HotfixHelpersTest {
         assertEquals("Test Artist", albums.first().artists)
         assertEquals("Single • 2025", singles.first().year)
     }
+
+    @Test
+    fun lyricsCache_roundTripsWordSyncedLines() {
+        val original = listOf(
+            com.example.neotune.data.lyrics.LyricLine(
+                timeMs = 12_000L,
+                text = "Hello world",
+                words = listOf(
+                    com.example.neotune.data.lyrics.LyricWord(12_000L, 12_500L, "Hello"),
+                    com.example.neotune.data.lyrics.LyricWord(12_500L, 13_200L, "world"),
+                ),
+            ),
+            com.example.neotune.data.lyrics.LyricLine(
+                timeMs = 14_000L,
+                text = "Second line",
+                words = listOf(
+                    com.example.neotune.data.lyrics.LyricWord(14_000L, 14_600L, "Second"),
+                    com.example.neotune.data.lyrics.LyricWord(14_600L, 15_300L, "line"),
+                ),
+            ),
+        )
+        val encoded = com.example.neotune.data.lyrics.LyricsCache.encodeForCache(
+            com.example.neotune.data.lyrics.LyricsSource.LRC_RED,
+            original,
+        )
+        assertTrue(encoded.contains("[format:enhanced]"))
+        val body = encoded.lineSequence().drop(2).joinToString("\n")
+        val decoded = com.example.neotune.data.lyrics.LyricsCache.parseCachedBody(body, isEnhancedFormat = true)
+        assertTrue(decoded.any { it.isWordSynced })
+        val firstLine = decoded.first { !it.isGap }
+        assertEquals("Hello world", firstLine.text)
+        assertEquals(2, firstLine.words.size)
+        assertEquals(12_000L, firstLine.words[0].startMs)
+        assertEquals(12_500L, firstLine.words[1].startMs)
+    }
 }
