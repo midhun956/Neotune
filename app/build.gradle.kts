@@ -9,12 +9,19 @@ android {
     namespace = "com.example.neotune"
     compileSdk = 37
 
+    val isDevBuild = providers.gradleProperty("isDevBuild").orNull == "true"
+    val devVersionSuffix = providers.gradleProperty("devVersionSuffix").orNull
+        ?.takeIf { it.isNotBlank() }
+        ?: "-dev"
+
     defaultConfig {
         applicationId = "com.example.neotune"
         minSdk = 26
         targetSdk = 36
         versionCode = 5
         versionName = "1.3.1"
+
+        resValue("string", "app_name", if (isDevBuild) "NeoTune Dev" else "Neotune")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -76,6 +83,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (isDevBuild) {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = devVersionSuffix
+            }
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             } else if (useDebugSigning) {

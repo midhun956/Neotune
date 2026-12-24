@@ -197,6 +197,7 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
 
     var availableUpdate by remember { mutableStateOf<com.example.neotune.data.AppUpdater.ReleaseInfo?>(null) }
     LaunchedEffect(Unit) {
+        if (BuildConfig.VERSION_NAME.contains("-dev")) return@LaunchedEffect
         delay(600L)
         val result = com.example.neotune.data.AppUpdater.checkForUpdates()
         if (result is com.example.neotune.data.AppUpdater.UpdateState.UpdateAvailable) {

@@ -20,6 +20,7 @@ concurrency:
 jobs:
   build-release-apk:
     name: Build & Upload Release APKs
+    if: github.event_name != 'release' || github.event.release.prerelease != true
     runs-on: ubuntu-latest
 
     steps:

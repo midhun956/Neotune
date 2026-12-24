@@ -1,0 +1,145 @@
+name: NeoTune Dev Build
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: neotune-dev-build
+  cancel-in-progress: true
+
+jobs:
+  build-dev-apk:
+    name: Build Experimental NeoTune Dev APKs
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout dev branch
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install required Android SDK packages
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare signing keystore
+        id: signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH" || { echo "::error::Decoded keystore is empty!"; exit 1; }
+            echo "keystore_path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+            echo "use_release_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Configured dev signing from repository secrets."
+          else
+            echo "use_release_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets are not configured. Falling back to debug signing."
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build NeoTune Dev APKs
+        env:
+          RELEASE_STORE_FILE: ${{ steps.signing.outputs.keystore_path }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          USE_DEBUG_SIGNING_FALLBACK: ${{ steps.signing.outputs.use_release_signing == 'false' && 'true' || 'false' }}
+        run: |
+          DEV_SUFFIX="-dev.${{ github.run_number }}"
+          if [ "$USE_DEBUG_SIGNING_FALLBACK" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon -PisDevBuild=true -PdevVersionSuffix="$DEV_SUFFIX" -PuseDebugSigning=true
+          else
+            ./gradlew assembleRelease --no-daemon -PisDevBuild=true -PdevVersionSuffix="$DEV_SUFFIX"
+          fi
+
+      - name: Collect & rename APKs
+        run: |
+          mkdir -p dist
+          APK_DIR="app/build/outputs/apk/release"
+          ls -lh "$APK_DIR"
+
+          if [ -f "$APK_DIR/app-universal-release.apk" ]; then
+            cp "$APK_DIR/app-universal-release.apk" "dist/NeoTune-Dev.apk"
+          elif [ -f "$APK_DIR/app-release.apk" ]; then
+            cp "$APK_DIR/app-release.apk" "dist/NeoTune-Dev.apk"
+          fi
+
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            if [ -f "$APK_DIR/app-${abi}-release.apk" ]; then
+              cp "$APK_DIR/app-${abi}-release.apk" "dist/NeoTune-Dev-${abi}.apk"
+            fi
+          done
+
+          {
+            echo "## NeoTune Dev APK Sizes (build #${{ github.run_number }})"
+            echo ""
+            echo "| File | Size |"
+            echo "| :--- | ---: |"
+            for f in dist/*.apk; do
+              [ -f "$f" ] || continue
+              size="$(du -h "$f" | cut -f1)"
+              echo "| \`$(basename "$f")\` | ${size} |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          ls -lh dist/
+
+      - name: Upload Dev APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeoTune-Dev-APKs
+          path: dist/*.apk
+          retention-days: 14
+
+      - name: Update rolling dev-latest prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          SHORT="${SHORT_SHA:0:7}"
+          NOTES="$(cat <<EOF
+          Experimental **NeoTune Dev** build (\`#dev.${{ github.run_number }}\`, commit \`${SHORT}\`).
+
+          - Package ID: \`com.example.neotune.dev\` — installs **side-by-side** with the main **Neotune** app.
+          - Does **not** trigger update popups for main release users.
+          - Replaced automatically on every push to the \`dev\` branch.
+          EOF
+          )"
+
+          git tag -f dev-latest "${SHORT_SHA}"
+          git push -f origin dev-latest
+
+          if gh release view dev-latest >/dev/null 2>&1; then
+            gh release edit dev-latest --title "NeoTune Dev (Experimental)" --notes "$NOTES" --prerelease --latest=false
+          else
+            gh release create dev-latest --title "NeoTune Dev (Experimental)" --notes "$NOTES" --prerelease --latest=false
+          fi
+
+          gh release upload dev-latest dist/*.apk --clobber
