@@ -48,11 +48,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.neotune.data.AppUpdater
 import com.example.neotune.data.model.ArtistRef
 
@@ -374,16 +381,12 @@ fun UpdateAvailableDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 260.dp)
+                    .heightIn(max = 280.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (release.notes.isNotBlank()) {
-                    Text(
-                        text = release.notes,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    ReleaseNotesText(markdown = release.notes)
                 } else {
                     Text(
                         text = "A new version of Neotune (${release.tagName}) is ready to install.",
@@ -407,4 +410,207 @@ fun UpdateAvailableDialog(
             }
         },
     )
+}
+
+internal sealed interface ReleaseNotesBlock {
+    data class Heading(val level: Int, val text: String) : ReleaseNotesBlock
+    data class Bullet(val indent: Int, val text: String) : ReleaseNotesBlock
+    data class Numbered(val marker: String, val text: String) : ReleaseNotesBlock
+    data object Divider : ReleaseNotesBlock
+    data class Paragraph(val text: String) : ReleaseNotesBlock
+}
+
+private val HEADING_REGEX = Regex("""^(#{1,6})\s+(.+?)\s*#*$""")
+private val BULLET_REGEX = Regex("""^(\s*)[-*•]\s+(.+)$""")
+private val NUMBERED_REGEX = Regex("""^\s*(\d+\.)\s+(.+)$""")
+private val DIVIDER_REGEX = Regex("""^\s*(?:---+|\*\*\*+|___+)\s*$""")
+private val INLINE_MD_REGEX = Regex(
+    """\*\*(.+?)\*\*|__(.+?)__|`([^`]+)`|\[([^\]]+)]\(([^)]+)\)|(?<!\*)\*([^*]+)\*(?!\*)|(?<!_)_([^_]+)_(?!_)""",
+)
+
+internal fun parseReleaseNotesBlocks(markdown: String): List<ReleaseNotesBlock> {
+    val blocks = mutableListOf<ReleaseNotesBlock>()
+    val paragraph = mutableListOf<String>()
+
+    fun flushParagraph() {
+        if (paragraph.isNotEmpty()) {
+            blocks += ReleaseNotesBlock.Paragraph(paragraph.joinToString(" "))
+            paragraph.clear()
+        }
+    }
+
+    markdown.lineSequence().forEach { rawLine ->
+        val trimmed = rawLine.trim()
+        if (trimmed.isEmpty()) {
+            flushParagraph()
+            return@forEach
+        }
+        DIVIDER_REGEX.matchEntire(trimmed)?.let {
+            flushParagraph()
+            blocks += ReleaseNotesBlock.Divider
+            return@forEach
+        }
+        HEADING_REGEX.matchEntire(trimmed)?.let { m ->
+            flushParagraph()
+            blocks += ReleaseNotesBlock.Heading(level = m.groupValues[1].length, text = m.groupValues[2].trim())
+            return@forEach
+        }
+        BULLET_REGEX.matchEntire(rawLine)?.let { m ->
+            flushParagraph()
+            val indentLevel = (m.groupValues[1].replace("\t", "  ").length / 2).coerceAtMost(2)
+            blocks += ReleaseNotesBlock.Bullet(indent = indentLevel, text = m.groupValues[2].trim())
+            return@forEach
+        }
+        NUMBERED_REGEX.matchEntire(rawLine)?.let { m ->
+            flushParagraph()
+            blocks += ReleaseNotesBlock.Numbered(marker = m.groupValues[1], text = m.groupValues[2].trim())
+            return@forEach
+        }
+        paragraph += trimmed
+    }
+    flushParagraph()
+    return blocks
+}
+
+internal fun buildInlineMarkdown(
+    text: String,
+    boldColor: Color,
+    codeBg: Color,
+    linkColor: Color,
+): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    for (match in INLINE_MD_REGEX.findAll(text)) {
+        if (match.range.first > cursor) {
+            append(text.substring(cursor, match.range.first))
+        }
+        when {
+            match.groups[1] != null || match.groups[2] != null -> {
+                val inner = match.groups[1]?.value ?: match.groups[2]!!.value
+                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = boldColor))
+                append(inner)
+                pop()
+            }
+            match.groups[3] != null -> {
+                pushStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        background = codeBg,
+                        color = boldColor,
+                    ),
+                )
+                append(" ")
+                append(match.groups[3]!!.value)
+                append(" ")
+                pop()
+            }
+            match.groups[4] != null -> {
+                pushStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Medium))
+                append(match.groups[4]!!.value)
+                pop()
+            }
+            match.groups[6] != null || match.groups[7] != null -> {
+                val inner = match.groups[6]?.value ?: match.groups[7]!!.value
+                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                append(inner)
+                pop()
+            }
+        }
+        cursor = match.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(text.substring(cursor))
+    }
+}
+
+/**
+ * Lightweight Compose renderer for GitHub release notes Markdown.
+ */
+@Composable
+fun ReleaseNotesText(
+    markdown: String,
+    modifier: Modifier = Modifier,
+) {
+    val blocks = remember(markdown) { parseReleaseNotesBlocks(markdown) }
+    val bodyColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val strongColor = MaterialTheme.colorScheme.onSurface
+    val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val linkColor = MaterialTheme.colorScheme.primary
+    val bodyStyle = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        blocks.forEachIndexed { index, block ->
+            when (block) {
+                is ReleaseNotesBlock.Heading -> {
+                    if (index > 0) Spacer(Modifier.height(if (block.level <= 2) 6.dp else 4.dp))
+                    Text(
+                        text = buildInlineMarkdown(block.text, strongColor, codeBg, linkColor),
+                        style = when (block.level) {
+                            1, 2 -> MaterialTheme.typography.titleSmall
+                            else -> MaterialTheme.typography.labelLarge
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = if (block.level <= 2) strongColor else linkColor,
+                    )
+                }
+                is ReleaseNotesBlock.Bullet -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = (block.indent * 12).dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = if (block.indent == 0) "•" else "◦",
+                            style = bodyStyle,
+                            color = linkColor,
+                            modifier = Modifier.padding(end = 7.dp),
+                        )
+                        Text(
+                            text = buildInlineMarkdown(block.text, strongColor, codeBg, linkColor),
+                            style = bodyStyle,
+                            color = bodyColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                is ReleaseNotesBlock.Numbered -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = block.marker,
+                            style = bodyStyle,
+                            fontWeight = FontWeight.SemiBold,
+                            color = linkColor,
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                        Text(
+                            text = buildInlineMarkdown(block.text, strongColor, codeBg, linkColor),
+                            style = bodyStyle,
+                            color = bodyColor,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                ReleaseNotesBlock.Divider -> {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                    )
+                }
+                is ReleaseNotesBlock.Paragraph -> {
+                    Text(
+                        text = buildInlineMarkdown(block.text, strongColor, codeBg, linkColor),
+                        style = bodyStyle,
+                        color = bodyColor,
+                    )
+                }
+            }
+        }
+    }
 }

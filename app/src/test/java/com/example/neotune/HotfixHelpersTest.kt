@@ -140,4 +140,54 @@ class HotfixHelpersTest {
         assertEquals(12_000L, firstLine.words[0].startMs)
         assertEquals(12_500L, firstLine.words[1].startMs)
     }
+
+    @Test
+    fun releaseNotesMarkdown_parsesBlocksAndInlineStyles() {
+        val sample = """
+            ## What's New in v1.4.0
+
+            ### Library
+            - **Revamped Library** with `Show all` grids
+              - Nested *item*
+            1. First [release link](https://example.com)
+            ---
+            Plain note line.
+        """.trimIndent()
+
+        val blocks = com.example.neotune.ui.components.parseReleaseNotesBlocks(sample)
+        assertEquals(7, blocks.size)
+        assertEquals(
+            com.example.neotune.ui.components.ReleaseNotesBlock.Heading(2, "What's New in v1.4.0"),
+            blocks[0],
+        )
+        assertEquals(
+            com.example.neotune.ui.components.ReleaseNotesBlock.Heading(3, "Library"),
+            blocks[1],
+        )
+        assertEquals(
+            com.example.neotune.ui.components.ReleaseNotesBlock.Bullet(0, "**Revamped Library** with `Show all` grids"),
+            blocks[2],
+        )
+        assertEquals(
+            com.example.neotune.ui.components.ReleaseNotesBlock.Bullet(1, "Nested *item*"),
+            blocks[3],
+        )
+        assertEquals(
+            com.example.neotune.ui.components.ReleaseNotesBlock.Numbered("1.", "First [release link](https://example.com)"),
+            blocks[4],
+        )
+        assertEquals(com.example.neotune.ui.components.ReleaseNotesBlock.Divider, blocks[5])
+        assertEquals(
+            com.example.neotune.ui.components.ReleaseNotesBlock.Paragraph("Plain note line."),
+            blocks[6],
+        )
+
+        val formatted = com.example.neotune.ui.components.buildInlineMarkdown(
+            text = "**Bold** `code` [link](https://example.com) *italic*",
+            boldColor = androidx.compose.ui.graphics.Color.White,
+            codeBg = androidx.compose.ui.graphics.Color.DarkGray,
+            linkColor = androidx.compose.ui.graphics.Color.Cyan,
+        )
+        assertEquals("Bold  code  link italic", formatted.text)
+    }
 }

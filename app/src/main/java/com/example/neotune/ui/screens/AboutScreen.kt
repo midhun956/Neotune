@@ -365,12 +365,8 @@ private fun UpdateStatusCard(
                     }
 
                     if (release.notes.isNotBlank()) {
-                        Text(
-                            text = release.notes.take(500).let {
-                                if (release.notes.length > 500) "$it…" else it
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        com.example.neotune.ui.components.ReleaseNotesText(
+                            markdown = release.notes,
                         )
                     }
 
