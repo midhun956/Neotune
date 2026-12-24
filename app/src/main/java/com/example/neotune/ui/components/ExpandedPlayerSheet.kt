@@ -42,6 +42,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import android.widget.Toast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -342,6 +343,34 @@ fun ExpandedPlayerSheet(
                 val scroll = rememberScrollState()
                 val pull by rememberUpdatedState(onPull)
                 val finish by rememberUpdatedState(onPullEnd)
+                val queueSwipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+                var swipeUpAccum by remember { mutableFloatStateOf(0f) }
+                var isPullingDown by remember { mutableStateOf(false) }
+                val onVerticalDragStarted: () -> Unit = {
+                    swipeUpAccum = 0f
+                    isPullingDown = false
+                }
+                val onVerticalDrag: (Float) -> Unit = { delta ->
+                    if (!isPullingDown && !showLyrics && !showQueue && (delta < 0f || swipeUpAccum < 0f)) {
+                        swipeUpAccum = (swipeUpAccum + delta).coerceAtMost(0f)
+                    } else {
+                        isPullingDown = true
+                        pull(delta)
+                    }
+                }
+                val onVerticalDragStopped: (Float) -> Unit = { velocity ->
+                    val shouldOpenQueue = !isPullingDown && !showLyrics && !showQueue &&
+                        (swipeUpAccum <= -queueSwipeThresholdPx || velocity < -650f)
+                    val hadPullDown = isPullingDown
+                    swipeUpAccum = 0f
+                    isPullingDown = false
+                    if (shouldOpenQueue) {
+                        NeotuneHaptics.playTick(view)
+                        showQueue = true
+                    } else if (hadPullDown) {
+                        finish(velocity)
+                    }
+                }
                 val sheetScroll = remember(scroll, showLyrics) {
                     object : NestedScrollConnection {
                         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -720,9 +749,10 @@ fun ExpandedPlayerSheet(
                                         Modifier
                                             .weight(0.85f)
                                             .draggable(
-                                                state = rememberDraggableState { pull(it) },
+                                                state = rememberDraggableState { onVerticalDrag(it) },
                                                 orientation = Orientation.Vertical,
-                                                onDragStopped = { finish(it) },
+                                                onDragStarted = { onVerticalDragStarted() },
+                                                onDragStopped = { onVerticalDragStopped(it) },
                                             )
                                             .padding(end = 16.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -817,8 +847,9 @@ fun ExpandedPlayerSheet(
                                 .fillMaxWidth()
                                 .draggable(
                                     orientation = Orientation.Vertical,
-                                    state = rememberDraggableState { pull(it) },
-                                    onDragStopped = { finish(it) },
+                                    state = rememberDraggableState { onVerticalDrag(it) },
+                                    onDragStarted = { onVerticalDragStarted() },
+                                    onDragStopped = { onVerticalDragStopped(it) },
                                 ),
                         ) {
                             val t = lyricsProgress
@@ -1087,6 +1118,12 @@ fun ExpandedPlayerSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { onVerticalDrag(it) },
+                                onDragStarted = { onVerticalDragStarted() },
+                                onDragStopped = { onVerticalDragStopped(it) },
+                            )
                             .padding(horizontal = 24.dp)
                             .padding(top = 0.dp, bottom = if (landscape) 10.dp else 24.dp),
                     ) {
@@ -1099,6 +1136,72 @@ fun ExpandedPlayerSheet(
 
     if (showQueue) {
         val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val queue = viewModel.queue.value
+        val history = viewModel.playbackHistory.value
+        val queueListState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val density = LocalDensity.current
+        // Hide History initially whenever Up Next has items (Apple Music style).
+        var showHistory by remember { mutableStateOf(queue.isEmpty() && history.isNotEmpty()) }
+        var historyPullPx by remember { mutableFloatStateOf(0f) }
+        val revealThresholdPx = with(density) { 48.dp.toPx() }
+        val revealHistoryNow: () -> Unit = {
+            if (!showHistory && history.isNotEmpty()) {
+                showHistory = true
+                historyPullPx = 0f
+                NeotuneHaptics.playTick(view)
+                scope.launch {
+                    queueListState.animateScrollToItem(0)
+                }
+            }
+        }
+        val historyRevealNestedScroll = remember(showHistory, history.size) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (showHistory || history.isEmpty()) return Offset.Zero
+                    if (source != NestedScrollSource.UserInput) return Offset.Zero
+                    val atTop = queueListState.firstVisibleItemIndex == 0 &&
+                        queueListState.firstVisibleItemScrollOffset == 0
+                    if (available.y > 0f && atTop) {
+                        val next = (historyPullPx + available.y).coerceAtMost(revealThresholdPx * 1.6f)
+                        historyPullPx = next
+                        if (next >= revealThresholdPx) {
+                            revealHistoryNow()
+                        }
+                        return Offset(0f, available.y)
+                    }
+                    if (available.y < 0f && historyPullPx > 0f) {
+                        val consumed = (-historyPullPx).coerceAtLeast(available.y)
+                        historyPullPx = (historyPullPx + consumed).coerceAtLeast(0f)
+                        return Offset(0f, consumed)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (!showHistory && history.isNotEmpty()) {
+                        val atTop = queueListState.firstVisibleItemIndex == 0 &&
+                            queueListState.firstVisibleItemScrollOffset == 0
+                        if (atTop && (historyPullPx >= revealThresholdPx * 0.45f || available.y > 500f)) {
+                            revealHistoryNow()
+                            return Velocity(0f, available.y)
+                        }
+                        historyPullPx = 0f
+                    }
+                    return Velocity.Zero
+                }
+            }
+        }
+
+        val animatedPullOffset by animateFloatAsState(
+            targetValue = if (showHistory) 0f else (historyPullPx * 0.35f),
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "historyPullOffset",
+        )
+
         ModalBottomSheet(
                 onDismissRequest = { showQueue = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
@@ -1106,33 +1209,61 @@ fun ExpandedPlayerSheet(
                 contentWindowInsets = { WindowInsets(0) },
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                val queue = viewModel.queue.value
-                val history = viewModel.playbackHistory.value
                 var draggedIndex by remember { mutableStateOf<Int?>(null) }
                 var dragOffset by remember { mutableStateOf(0f) }
-                val density = LocalDensity.current
 
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Queue & History",
+                        text = if (showHistory && history.isNotEmpty()) "History & Up Next" else "Up Next",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
-                    FilterChip(
-                        selected = autoplayEnabled,
-                        onClick = {
-                            NeotuneHaptics.playTick(view)
-                            viewModel.toggleAutoplay()
-                        },
-                        label = { Text("AutoPlay") },
-                        leadingIcon = {
-                            Icon(Icons.Default.AllInclusive, null, modifier = Modifier.size(16.dp))
-                        },
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (history.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    showHistory = !showHistory
+                                    historyPullPx = 0f
+                                    if (showHistory) {
+                                        scope.launch { queueListState.animateScrollToItem(0) }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (showHistory) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                        else Color.Transparent,
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = if (showHistory) "Hide history" else "Show history",
+                                    tint = if (showHistory) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        FilterChip(
+                            selected = autoplayEnabled,
+                            onClick = {
+                                NeotuneHaptics.playTick(view)
+                                viewModel.toggleAutoplay()
+                            },
+                            label = { Text("AutoPlay") },
+                            leadingIcon = {
+                                Icon(Icons.Default.AllInclusive, null, modifier = Modifier.size(16.dp))
+                            },
+                        )
+                    }
                 }
 
                 if (queue.isEmpty() && history.isEmpty()) {
@@ -1143,41 +1274,77 @@ fun ExpandedPlayerSheet(
                             modifier = Modifier.padding(bottom = 24.dp + navBottomPad)
                     )
                 } else {
+                    if (!showHistory && history.isNotEmpty() && animatedPullOffset > 2f) {
+                        val pullAlpha = (historyPullPx / revealThresholdPx).coerceIn(0f, 1f)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .graphicsLayer { alpha = pullAlpha },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Release to show history",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+
                     LazyColumn(
-                        modifier = Modifier.weight(1f, fill = false),
+                        state = queueListState,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .nestedScroll(historyRevealNestedScroll)
+                            .graphicsLayer { translationY = animatedPullOffset },
                         contentPadding = PaddingValues(bottom = 16.dp + navBottomPad),
                     ) {
-                        if (history.isNotEmpty()) {
-                            item {
+                        if (showHistory && history.isNotEmpty()) {
+                            item(key = "history_header") {
                                 Text(
                                         text = "History",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(vertical = 8.dp)
+                                        modifier = Modifier.padding(vertical = 8.dp).animateItem(),
                                 )
                             }
-                            itemsIndexed(history) { index, historySong ->
-                                SongRowItem(
-                                        song = historySong,
-                                        onSongClick = {
-                                            viewModel.selectSong(historySong, clearQueue = false)
-                                            showQueue = false
-                                        },
-                                        viewModel = viewModel
-                                )
+                            itemsIndexed(
+                                items = history,
+                                key = { index, historySong -> "history_${index}_${historySong.videoId}" },
+                            ) { _, historySong ->
+                                Box(modifier = Modifier.animateItem()) {
+                                    SongRowItem(
+                                            song = historySong,
+                                            onSongClick = {
+                                                viewModel.selectSong(historySong, clearQueue = false)
+                                                showQueue = false
+                                            },
+                                            viewModel = viewModel
+                                    )
+                                }
                             }
                         }
 
                         if (queue.isNotEmpty()) {
-                            item {
-                                Text(
-                                        text = "Up Next",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
-                                )
+                            if (showHistory && history.isNotEmpty()) {
+                                item(key = "up_next_header") {
+                                    Text(
+                                            text = "Up Next",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp).animateItem(),
+                                    )
+                                }
                             }
                             itemsIndexed(
                                 items = queue,
