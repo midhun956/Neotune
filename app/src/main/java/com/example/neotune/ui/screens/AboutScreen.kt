@@ -147,8 +147,9 @@ fun AboutScreen(
                     }
                     Spacer(Modifier.width(16.dp))
                     Column {
+                        val isDev = AppUpdater.isDevVersion()
                         Text(
-                            text = "NeoTune",
+                            text = if (isDev) "NeoTune Dev" else "NeoTune",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                         )
@@ -209,11 +210,12 @@ fun AboutScreen(
                         onClick = { openUrl(context, AppUpdater.REPO_URL) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                    val isDev = AppUpdater.isDevVersion()
                     AboutInfoRow(
                         icon = Icons.Default.NewReleases,
-                        title = "All Releases",
-                        subtitle = "View changelog and previous builds",
-                        onClick = { openUrl(context, AppUpdater.RELEASES_URL) },
+                        title = if (isDev) "Dev Release Page" else "All Releases",
+                        subtitle = if (isDev) "Open NeoTune Dev (dev-latest) downloads" else "View changelog and previous builds",
+                        onClick = { openUrl(context, if (isDev) AppUpdater.DEV_RELEASE_URL else AppUpdater.RELEASES_URL) },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
                     AboutInfoRow(

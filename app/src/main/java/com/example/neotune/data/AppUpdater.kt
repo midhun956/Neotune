@@ -14,8 +14,12 @@ object AppUpdater {
     const val REPO_OWNER = "midhun956"
     const val REPO_NAME = "Neotune"
     const val REPO_URL = "https://github.com/$REPO_OWNER/$REPO_NAME"
+    const val DEV_RELEASE_TAG = "dev-latest"
     const val RELEASES_URL = "$REPO_URL/releases"
+    const val DEV_RELEASE_URL = "$REPO_URL/releases/tag/$DEV_RELEASE_TAG"
     private const val LATEST_RELEASE_API = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    private const val DEV_RELEASE_API = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/tags/$DEV_RELEASE_TAG"
+    private val DEV_BUILD_REGEX = Regex("""#?dev\.(\d+)""", RegexOption.IGNORE_CASE)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -61,12 +65,17 @@ object AppUpdater {
         data class Error(val message: String) : UpdateState
     }
 
+    fun isDevVersion(versionName: String = BuildConfig.VERSION_NAME): Boolean =
+        versionName.contains("-dev", ignoreCase = true)
+
     suspend fun checkForUpdates(
         currentVersion: String = BuildConfig.VERSION_NAME,
         supportedAbis: List<String> = Build.SUPPORTED_ABIS.toList(),
     ): UpdateState = withContext(Dispatchers.IO) {
+        val isDev = isDevVersion(currentVersion)
+        val endpoint = if (isDev) DEV_RELEASE_API else LATEST_RELEASE_API
         val request = Request.Builder()
-            .url(LATEST_RELEASE_API)
+            .url(endpoint)
             .header("Accept", "application/vnd.github+json")
             .header("User-Agent", "NeoTune/$currentVersion (Android; +$REPO_URL)")
             .build()
@@ -76,7 +85,7 @@ object AppUpdater {
                 if (!response.isSuccessful) {
                     val reason = when (response.code) {
                         403, 429 -> "GitHub API rate limit reached. Try again later."
-                        404 -> "No published releases found."
+                        404 -> if (isDev) "No dev build found." else "No published releases found."
                         else -> "Unable to check updates (HTTP ${response.code})."
                     }
                     return@withContext UpdateState.Error(reason)
@@ -87,11 +96,17 @@ object AppUpdater {
                     return@withContext UpdateState.Error("Empty response from GitHub.")
                 }
                 val release = json.decodeFromString(GitHubRelease.serializer(), body)
-                if (release.draft || release.prerelease) {
+                if (release.draft || (!isDev && release.prerelease)) {
                     return@withContext UpdateState.UpToDate(currentVersion)
                 }
 
-                if (isNewerVersion(release.tagName, currentVersion)) {
+                val hasUpdate = if (isDev) {
+                    isNewerDevBuild(release.body, release.name, currentVersion)
+                } else {
+                    isNewerVersion(release.tagName, currentVersion)
+                }
+
+                if (hasUpdate) {
                     val apk = pickBestApk(release.assets, supportedAbis)?.let { asset ->
                         ApkAsset(
                             name = asset.name,
@@ -99,12 +114,20 @@ object AppUpdater {
                             sizeBytes = asset.size,
                         )
                     }
+                    val remoteDevBuild = if (isDev) {
+                        parseDevBuildNumber(release.body) ?: parseDevBuildNumber(release.name)
+                    } else {
+                        null
+                    }
+                    val fallbackUrl = if (isDev) DEV_RELEASE_URL else RELEASES_URL
                     UpdateState.UpdateAvailable(
                         ReleaseInfo(
-                            tagName = release.tagName,
-                            title = release.name.ifBlank { "Neotune ${release.tagName}" },
+                            tagName = remoteDevBuild?.let { "dev.$it" } ?: release.tagName,
+                            title = release.name.ifBlank {
+                                if (isDev) "NeoTune Dev" else "Neotune ${release.tagName}"
+                            },
                             notes = release.body.trim(),
-                            releaseUrl = release.htmlUrl.ifBlank { RELEASES_URL },
+                            releaseUrl = release.htmlUrl.ifBlank { fallbackUrl },
                             publishedAt = release.publishedAt,
                             apkAsset = apk,
                         ),
@@ -118,6 +141,21 @@ object AppUpdater {
         } catch (_: Exception) {
             UpdateState.Error("Could not read update information.")
         }
+    }
+
+    internal fun parseDevBuildNumber(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        return DEV_BUILD_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+    }
+
+    internal fun isNewerDevBuild(
+        releaseBody: String?,
+        releaseName: String?,
+        currentVersion: String,
+    ): Boolean {
+        val remote = parseDevBuildNumber(releaseBody) ?: parseDevBuildNumber(releaseName) ?: return false
+        val local = parseDevBuildNumber(currentVersion) ?: return false
+        return remote > local
     }
 
     internal fun pickBestApk(assets: List<GitHubAsset>, supportedAbis: List<String>): GitHubAsset? {
