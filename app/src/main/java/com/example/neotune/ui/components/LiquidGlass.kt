@@ -86,10 +86,22 @@ internal fun glassTintColor(elevated: Boolean = false): Color {
 internal fun glassSheetContainerColor(): Color {
     val glassStyle = LocalGlassStyle.current
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    // Compose ModalBottomSheet/Dialog render in their own window without backdrop blur,
+    // so use a rich smoked frosted fill instead of washed-out low-opacity grey.
+    val darkAlpha = when (glassStyle) {
+        com.example.neotune.data.settings.GlassStyle.CLEAR -> 0.88f
+        com.example.neotune.data.settings.GlassStyle.BALANCED -> 0.93f
+        com.example.neotune.data.settings.GlassStyle.FROSTED -> 0.97f
+    }
+    val lightAlpha = when (glassStyle) {
+        com.example.neotune.data.settings.GlassStyle.CLEAR -> 0.91f
+        com.example.neotune.data.settings.GlassStyle.BALANCED -> 0.95f
+        com.example.neotune.data.settings.GlassStyle.FROSTED -> 0.98f
+    }
     return if (isLight) {
-        Color(0xFFF9F9FB).copy(alpha = glassStyle.sheetOpacityLight)
+        Color(0xFFF6F6F8).copy(alpha = lightAlpha)
     } else {
-        Color(0xFF141417).copy(alpha = glassStyle.sheetOpacityDark)
+        Color(0xFF141418).copy(alpha = darkAlpha)
     }
 }
 
@@ -107,7 +119,7 @@ fun glassIndicatorColor(): Color =
 
 /**
  * Lightweight visual match for liquid glass over stable backgrounds.
- * Works consistently across all API levels when Liquid Glass theme is active.
+ * Used for floating pills/buttons (search bar, top bar back/settings circles).
  */
 @Composable
 fun Modifier.lightweightLiquidGlass(
@@ -115,30 +127,27 @@ fun Modifier.lightweightLiquidGlass(
     fallbackColor: Color,
 ): Modifier {
     val isGlassTheme = LocalIsLiquidGlassTheme.current
-    val hwGlass = LocalLiquidGlassEnabled.current && isGlassSupported()
-    val shapeProvider = remember(shape) { ShapeProvider { shape } }
-    val fill = if (isGlassTheme) glassTintColor() else fallbackColor
-    val edge = if (isGlassTheme) glassEdgeColor() else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val fill = if (isGlassTheme) {
+        if (isLight) Color.White.copy(alpha = 0.72f) else Color(0xFF1E1E22).copy(alpha = 0.76f)
+    } else {
+        fallbackColor
+    }
+    val edge = if (isGlassTheme) {
+        if (isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    }
 
     return clip(shape)
         .background(color = fill, shape = shape)
-        .then(
-            if (isGlassTheme && hwGlass) {
-                HighlightElement(
-                    shapeProvider = shapeProvider,
-                    highlight = { Highlight.Default },
-                )
-            } else {
-                Modifier
-            },
-        )
-        .border(GLASS_EDGE_WIDTH, edge, shape)
+        .border(0.5.dp, edge, shape)
 }
 
 /**
- * Shared surface styling for cards, settings groups, and menus so Liquid Glass
- * transforms the entire app into cohesive monochrome frosted glass while
- * Material You stays soft, tonal, and expressive.
+ * Clean outer container surface for grouped cards, settings sections, and dialogs.
+ * Intentionally avoids glossy directional rims on static panels so nested controls never
+ * look double-beveled or cheap.
  */
 @Composable
 fun Modifier.neotuneCardSurface(
@@ -149,37 +158,28 @@ fun Modifier.neotuneCardSurface(
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val fill = if (isGlassTheme) {
         if (isLight) {
-            Color.White.copy(alpha = if (elevated) 0.72f else 0.58f)
+            if (elevated) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.76f)
         } else {
-            Color.White.copy(alpha = if (elevated) 0.09f else 0.055f)
+            if (elevated) Color(0xFF1B1B20) else Color(0xFF141418)
         }
     } else {
         if (elevated) MaterialTheme.colorScheme.surfaceContainerHigh
         else MaterialTheme.colorScheme.surfaceContainerLow
     }
     val edge = if (isGlassTheme) {
-        glassEdgeColor()
+        if (isLight) Color.Black.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.08f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.25f else 0.16f)
-    }
-    val rimMod = if (isGlassTheme && isGlassSupported() && shape is CornerBasedShape) {
-        val shapeProvider = remember(shape) { ShapeProvider { shape } }
-        HighlightElement(
-            shapeProvider = shapeProvider,
-            highlight = { Highlight.Default },
-        )
-    } else {
-        Modifier
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.22f else 0.12f)
     }
 
     return clip(shape)
         .background(fill, shape)
-        .then(rimMod)
-        .border(GLASS_EDGE_WIDTH, edge, shape)
+        .border(0.5.dp, edge, shape)
 }
 
 /**
- * Shared chip/pill surface styling for filter chips, segmented controls, and search bars.
+ * Minimal chip/pill surface for filter chips, segmented items, and audio output rows.
+ * Uses clean tonal fills instead of cheap double-bordered bevel rims.
  */
 @Composable
 fun Modifier.neotunePillSurface(
@@ -192,29 +192,15 @@ fun Modifier.neotunePillSurface(
         when {
             selected && isLight -> Color(0xFF141417)
             selected -> Color.White
-            isLight -> Color.Black.copy(alpha = 0.055f)
-            else -> Color.White.copy(alpha = 0.08f)
+            isLight -> Color.Black.copy(alpha = 0.06f)
+            else -> Color.White.copy(alpha = 0.085f)
         }
     } else {
         if (selected) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val edge = if (isGlassTheme) {
-        if (selected) Color.Transparent else glassEdgeColor()
-    } else {
-        if (selected) Color.Transparent else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+        else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
     }
     return clip(shape)
         .background(fill, shape)
-        .then(
-            if (isGlassTheme && !selected && isGlassSupported()) {
-                val shapeProvider = remember(shape) { ShapeProvider { shape } }
-                HighlightElement(shapeProvider = shapeProvider, highlight = { Highlight.Default })
-            } else {
-                Modifier
-            },
-        )
-        .border(GLASS_EDGE_WIDTH, edge, shape)
 }
 
 @Composable

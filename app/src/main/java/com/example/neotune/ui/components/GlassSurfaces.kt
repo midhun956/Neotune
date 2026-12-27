@@ -73,7 +73,7 @@ fun NeotuneBottomSheet(
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val scrimColor = if (isGlass) {
-        Color.Black.copy(alpha = 0.48f)
+        Color.Black.copy(alpha = 0.58f)
     } else {
         BottomSheetDefaults.ScrimColor
     }
@@ -116,7 +116,7 @@ fun NeotuneDialog(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val edgeModifier = if (isGlass) {
-        modifier.border(GLASS_EDGE_WIDTH, glassEdgeColor(), shape)
+        modifier.border(0.5.dp, glassEdgeColor(), shape)
     } else {
         modifier
     }

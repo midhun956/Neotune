@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.media3.common.Player
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,7 +51,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -231,107 +235,34 @@ fun ExpandedPlayerSheet(
         }
     }
 
-    var targetColorTop by remember { mutableStateOf(Color(0xFF2C2C2C)) }
-    var targetColorBottom by remember { mutableStateOf(Color(0xFF0F0F0F)) }
-
-    val animatedColorTop by animateColorAsState(
-        targetValue = targetColorTop,
-        animationSpec = tween(durationMillis = 1000),
-        label = "ColorTop"
+    val bgStyle = remember(backgroundStyle) { NowPlayingBackgroundStyle.fromId(backgroundStyle) }
+    val artworkPalette = rememberArtworkPaletteColors(
+        videoId = song.videoId,
+        thumbnailUrl = song.thumbnailUrl,
     )
-    val animatedColorBottom by animateColorAsState(
-        targetValue = targetColorBottom,
-        animationSpec = tween(durationMillis = 1000),
-        label = "ColorBottom"
-    )
-
-    LaunchedEffect(song.videoId) {
-        val url = song.thumbnailUrl.artworkAt(ROW_ART_PX)
-        if (url != null) {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val loader = context.imageLoader
-                    val request = ImageRequest.Builder(context)
-                        .data(url)
-                        .size(ROW_ART_PX)
-                        .precision(Precision.INEXACT)
-                        .allowHardware(false)
-                        .build()
-                    loader.execute(request)
-                }
-                if (result is SuccessResult) {
-                    val bitmap = result.image.toBitmap()
-                    val palette = withContext(Dispatchers.IO) {
-                        Palette.from(bitmap).generate()
-                    }
-
-                    // Extract a vibrant or dominant swatch to use for a rich top color
-                    val swatch = palette.vibrantSwatch
-                        ?: palette.darkVibrantSwatch
-                        ?: palette.dominantSwatch
-
-                    val topColorInt = swatch?.rgb ?: 0xFF2C2C2C.toInt()
-                    val bottomColorInt = palette.getDarkMutedColor(
-                        palette.getDarkVibrantColor(0xFF0F0F0F.toInt())
-                    )
-
-                    val rawTop = Color(topColorInt)
-                    val rawBottom = Color(bottomColorInt)
-
-                    // Ensure color pop by limiting minimum intensity and scaling nicely (highly accurate and vibrant matching)
-                    val blendedTop = Color(
-                        red = (rawTop.red * 0.52f).coerceIn(0.08f, 0.95f),
-                        green = (rawTop.green * 0.52f).coerceIn(0.08f, 0.95f),
-                        blue = (rawTop.blue * 0.52f).coerceIn(0.08f, 0.95f),
-                        alpha = 1f
-                    )
-                    val blendedBottom = Color(
-                        red = (rawBottom.red * 0.25f).coerceIn(0.02f, 0.18f),
-                        green = (rawBottom.green * 0.25f).coerceIn(0.02f, 0.18f),
-                        blue = (rawBottom.blue * 0.25f).coerceIn(0.02f, 0.18f),
-                        alpha = 1f
-                    )
-
-                    targetColorTop = blendedTop
-                    targetColorBottom = blendedBottom
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        } else {
-            targetColorTop = Color(0xFF2C2C2C)
-            targetColorBottom = Color(0xFF0F0F0F)
-        }
-    }
-
-    val backgroundModifier = if (backgroundStyle == "gradient") {
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(animatedColorTop, animatedColorBottom)
-                )
-            )
-    } else {
-        Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    }
-
-    val gradient = backgroundStyle == "gradient"
-    val contentColor = if (gradient) Color.White else MaterialTheme.colorScheme.onSurface
-    val secondaryContentColor = if (gradient) Color.White.copy(alpha = 0.82f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val usesLightFg = bgStyle.usesLightForeground
+    val contentColor = if (usesLightFg) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryContentColor = if (usesLightFg) Color.White.copy(alpha = 0.80f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val isGlassTheme = com.example.neotune.ui.theme.LocalIsLiquidGlassTheme.current
 
     Surface(
-        modifier = backgroundModifier,
-        color = Color.Transparent
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Transparent,
     ) {
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
-            BoxWithConstraints(
-                Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
-            ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            NowPlayingBackground(
+                style = bgStyle,
+                thumbnailUrl = song.thumbnailUrl,
+                palette = artworkPalette,
+                isPlaying = isPlaying,
+                modifier = Modifier.fillMaxSize(),
+            )
+            CompositionLocalProvider(LocalContentColor provides contentColor) {
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
+                ) {
                 val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
                 val artSize = if (landscape) minOf(maxWidth * 0.36f, maxHeight - 72.dp, 320.dp)
                     else minOf(maxWidth - 48.dp, maxHeight * 0.45f, 404.dp)
@@ -432,12 +363,11 @@ fun ExpandedPlayerSheet(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val playPauseIcon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow
                         val playPauseDescription = if (isPlaying) "Pause" else "Play"
                         val shuffleTint = if (isShuffled) MaterialTheme.colorScheme.primary else secondaryContentColor
                         val loopIcon = when (repeatMode) {
-                            Player.REPEAT_MODE_ONE -> Icons.Default.RepeatOne
-                            else -> Icons.Default.Repeat
+                            Player.REPEAT_MODE_ONE -> Icons.Rounded.RepeatOne
+                            else -> Icons.Rounded.Repeat
                         }
                         val loopActive = repeatMode != Player.REPEAT_MODE_OFF
                         val loopIconTint = if (loopActive) MaterialTheme.colorScheme.primary else secondaryContentColor
@@ -446,14 +376,29 @@ fun ExpandedPlayerSheet(
                             Player.REPEAT_MODE_ALL -> "Repeat all"
                             else -> "Repeat off"
                         }
+                        val playButtonCorner by animateDpAsState(
+                            targetValue = when {
+                                isGlassTheme -> 36.dp
+                                isPlaying -> 18.dp
+                                else -> 36.dp
+                            },
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            label = "playCornerMorph",
+                        )
 
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isShuffled) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    else Color.Transparent
+                                    when {
+                                        isShuffled && isGlassTheme -> Color.White.copy(alpha = 0.16f)
+                                        isShuffled -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                        else -> Color.Transparent
+                                    },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -462,9 +407,9 @@ fun ExpandedPlayerSheet(
                                 viewModel.toggleShuffle()
                             }) {
                                 Icon(
-                                    imageVector = Icons.Default.Shuffle,
+                                    imageVector = if (isGlassTheme) Icons.Default.Shuffle else Icons.Rounded.Shuffle,
                                     contentDescription = if (isShuffled) "Shuffle on" else "Shuffle off",
-                                    tint = shuffleTint,
+                                    tint = if (isShuffled && isGlassTheme) Color.White else shuffleTint,
                                 )
                             }
                         }
@@ -472,46 +417,81 @@ fun ExpandedPlayerSheet(
                             NeotuneHaptics.playClick(view)
                             onPrevious()
                         }, modifier = Modifier.size(50.dp)) {
-                            Icon(
-                                Icons.Default.SkipPrevious,
-                                contentDescription = "Previous",
-                                modifier = Modifier.size(36.dp),
-                                tint = contentColor
-                            )
+                            if (isGlassTheme) {
+                                GlassSkipGlyph(forward = false, color = contentColor, size = 34.dp)
+                            } else {
+                                Icon(
+                                    Icons.Rounded.SkipPrevious,
+                                    contentDescription = "Previous",
+                                    modifier = Modifier.size(36.dp),
+                                    tint = contentColor,
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = onPlayPause,
+                        val playShape = RoundedCornerShape(playButtonCorner)
+                        val playBg = if (isGlassTheme) {
+                            if (usesLightFg) Color.White.copy(alpha = 0.20f) else MaterialTheme.colorScheme.primary
+                        } else {
+                            if (usesLightFg) Color.White else MaterialTheme.colorScheme.primaryContainer
+                        }
+                        val playFg = if (isGlassTheme) {
+                            if (usesLightFg) Color.White else MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            if (usesLightFg) Color(0xFF18181C) else MaterialTheme.colorScheme.onPrimaryContainer
+                        }
+                        Box(
                             modifier = Modifier
-                                .size(if (compact) 56.dp else 64.dp)
-                                .background(Color.White, CircleShape)
+                                .size(if (compact) 58.dp else 68.dp)
+                                .clip(playShape)
+                                .background(playBg)
+                                .clickable(onClick = {
+                                    NeotuneHaptics.playClick(view)
+                                    onPlayPause()
+                                }),
+                            contentAlignment = Alignment.Center,
                         ) {
                             if (viewModel.isBuffering.value) {
-                                CircularProgressIndicator(Modifier.size(24.dp), color = Color(0xFF1C1B1F), strokeWidth = 2.dp)
-                            } else Icon(
-                                imageVector = playPauseIcon,
-                                contentDescription = playPauseDescription,
-                                tint = Color(0xFF1C1B1F),
-                                modifier = Modifier.size(if (compact) 34.dp else 40.dp)
-                            )
+                                CircularProgressIndicator(Modifier.size(24.dp), color = playFg, strokeWidth = 2.2.dp)
+                            } else if (isGlassTheme) {
+                                if (isPlaying) {
+                                    GlassPauseGlyph(color = playFg, size = if (compact) 30.dp else 34.dp)
+                                } else {
+                                    GlassPlayGlyph(color = playFg, size = if (compact) 30.dp else 34.dp)
+                                }
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = playPauseDescription,
+                                    tint = playFg,
+                                    modifier = Modifier.size(if (compact) 34.dp else 40.dp),
+                                )
+                            }
                         }
                         IconButton(onClick = {
                             NeotuneHaptics.playClick(view)
                             onNext()
                         }, modifier = Modifier.size(50.dp)) {
-                            Icon(
-                                Icons.Default.SkipNext,
-                                contentDescription = "Next",
-                                modifier = Modifier.size(36.dp),
-                                tint = contentColor
-                            )
+                            if (isGlassTheme) {
+                                GlassSkipGlyph(forward = true, color = contentColor, size = 34.dp)
+                            } else {
+                                Icon(
+                                    Icons.Rounded.SkipNext,
+                                    contentDescription = "Next",
+                                    modifier = Modifier.size(36.dp),
+                                    tint = contentColor,
+                                )
+                            }
                         }
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (loopActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                    else Color.Transparent
+                                    when {
+                                        loopActive && isGlassTheme -> Color.White.copy(alpha = 0.16f)
+                                        loopActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                        else -> Color.Transparent
+                                    },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -522,7 +502,7 @@ fun ExpandedPlayerSheet(
                                 Icon(
                                     imageVector = loopIcon,
                                     contentDescription = loopDescription,
-                                    tint = loopIconTint
+                                    tint = if (loopActive && isGlassTheme) Color.White else loopIconTint,
                                 )
                             }
                         }
@@ -538,17 +518,32 @@ fun ExpandedPlayerSheet(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (showLyrics) Color.White.copy(alpha = 0.16f) else Color.Transparent),
+                                .background(
+                                    when {
+                                        showLyrics && isGlassTheme -> Color.White.copy(alpha = 0.20f)
+                                        showLyrics -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                                        else -> Color.Transparent
+                                    },
+                                ),
                         ) {
                             IconButton(onClick = {
                                 NeotuneHaptics.playTick(view)
                                 showLyrics = !showLyrics
                             }) {
-                                Icon(
-                                    Icons.Default.Lyrics,
-                                    contentDescription = if (showLyrics) "Close lyrics" else "Lyrics",
-                                    tint = if (showLyrics) Color.White else secondaryContentColor,
-                                )
+                                val lyricsTint = if (showLyrics) {
+                                    if (usesLightFg) Color.White else MaterialTheme.colorScheme.primary
+                                } else {
+                                    secondaryContentColor
+                                }
+                                if (isGlassTheme) {
+                                    GlassLyricsGlyph(color = lyricsTint, filled = showLyrics, size = 22.dp)
+                                } else {
+                                    Icon(
+                                        Icons.Rounded.Lyrics,
+                                        contentDescription = if (showLyrics) "Close lyrics" else "Lyrics",
+                                        tint = lyricsTint,
+                                    )
+                                }
                             }
                         }
                         IconButton(onClick = {
@@ -565,11 +560,15 @@ fun ExpandedPlayerSheet(
                             NeotuneHaptics.playTick(view)
                             showQueue = true
                         }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.QueueMusic,
-                                contentDescription = "Show Queue",
-                                tint = secondaryContentColor,
-                            )
+                            if (isGlassTheme) {
+                                GlassQueueGlyph(color = secondaryContentColor, size = 22.dp)
+                            } else {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = "Show Queue",
+                                    tint = secondaryContentColor,
+                                )
+                            }
                         }
                     }
                     val showOutputLabel by AppSettings.showNowPlayingOutputLabel.collectAsStateWithLifecycle()
@@ -706,20 +705,32 @@ fun ExpandedPlayerSheet(
                                             onLike()
                                         }) {
                                             Icon(
-                                                imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                                imageVector = if (isGlassTheme) {
+                                                    if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
+                                                } else {
+                                                    if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+                                                },
                                                 contentDescription = "Like",
-                                                tint = if (isLiked) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f),
+                                                tint = when {
+                                                    isLiked && isGlassTheme -> Color.White
+                                                    isLiked -> MaterialTheme.colorScheme.primary
+                                                    else -> Color.White.copy(alpha = 0.85f)
+                                                },
                                             )
                                         }
                                         IconButton(onClick = {
                                             NeotuneHaptics.playTick(view)
                                             showMenu = true
                                         }) {
-                                            Icon(
-                                                imageVector = Icons.Default.MoreVert,
-                                                contentDescription = "More",
-                                                tint = Color.White.copy(alpha = 0.85f),
-                                            )
+                                            if (isGlassTheme) {
+                                                GlassMoreGlyph(color = Color.White.copy(alpha = 0.85f), size = 22.dp)
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MoreVert,
+                                                    contentDescription = "More",
+                                                    tint = Color.White.copy(alpha = 0.85f),
+                                                )
+                                            }
                                         }
                                     }
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -1065,9 +1076,17 @@ fun ExpandedPlayerSheet(
                                         },
                                     ) {
                                         Icon(
-                                            imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                            imageVector = if (isGlassTheme) {
+                                                if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder
+                                            } else {
+                                                if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder
+                                            },
                                             contentDescription = if (isLiked) "Unlike" else "Like",
-                                            tint = if (isLiked) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.88f),
+                                            tint = when {
+                                                isLiked && isGlassTheme -> if (usesLightFg) Color.White else MaterialTheme.colorScheme.onSurface
+                                                isLiked -> MaterialTheme.colorScheme.primary
+                                                else -> contentColor.copy(alpha = 0.88f)
+                                            },
                                         )
                                     }
                                     IconButton(
@@ -1076,11 +1095,15 @@ fun ExpandedPlayerSheet(
                                             showMenu = true
                                         },
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "More options",
-                                            tint = contentColor.copy(alpha = 0.88f),
-                                        )
+                                        if (isGlassTheme) {
+                                            GlassMoreGlyph(color = contentColor.copy(alpha = 0.88f), size = 22.dp)
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MoreVert,
+                                                contentDescription = "More options",
+                                                tint = contentColor.copy(alpha = 0.88f),
+                                            )
+                                        }
                                     }
                                 }
 
@@ -1138,6 +1161,7 @@ fun ExpandedPlayerSheet(
                 }
             }
         }
+        }
     }
 
     if (showQueue) {
@@ -1148,16 +1172,39 @@ fun ExpandedPlayerSheet(
         val queueListState = rememberLazyListState(
             initialFirstVisibleItemIndex = if (queue.isNotEmpty()) historyItemCount else 0,
         )
+
+        // Stable unique IDs prevent LazyColumn from destroying the dragged row mid-gesture.
+        val nextUid = remember { mutableLongStateOf(1L) }
+        val localQueue = remember { mutableStateListOf<QueueEntry>() }
+        var draggedUid by remember { mutableStateOf<Long?>(null) }
+        var dragStartIndex by remember { mutableIntStateOf(-1) }
+        var dragOffset by remember { mutableFloatStateOf(0f) }
+        val defaultRowHeightPx = with(LocalDensity.current) { 68.dp.toPx() }
+        var measuredRowHeightPx by remember { mutableFloatStateOf(defaultRowHeightPx) }
+
+        LaunchedEffect(queue) {
+            if (draggedUid == null) {
+                localQueue.clear()
+                queue.forEach { s ->
+                    val id = nextUid.longValue++
+                    localQueue.add(QueueEntry(uid = id, song = s))
+                }
+            }
+        }
+        // Keep initial frame populated immediately on first open before LaunchedEffect runs.
+        if (localQueue.isEmpty() && queue.isNotEmpty() && draggedUid == null) {
+            queue.forEach { s ->
+                val id = nextUid.longValue++
+                localQueue.add(QueueEntry(uid = id, song = s))
+            }
+        }
+
         NeotuneBottomSheet(
                 onDismissRequest = { showQueue = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
                 contentWindowInsets = { WindowInsets(0) },
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                var draggedIndex by remember { mutableStateOf<Int?>(null) }
-                var dragOffset by remember { mutableStateOf(0f) }
-                val density = LocalDensity.current
-
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1185,7 +1232,7 @@ fun ExpandedPlayerSheet(
                     )
                 }
 
-                if (queue.isEmpty() && history.isEmpty()) {
+                if (localQueue.isEmpty() && history.isEmpty()) {
                     Text(
                             text = "No songs in queue or history",
                             style = MaterialTheme.typography.bodyMedium,
@@ -1223,7 +1270,7 @@ fun ExpandedPlayerSheet(
                             }
                         }
 
-                        if (queue.isNotEmpty()) {
+                        if (localQueue.isNotEmpty()) {
                             item(key = "up_next_header") {
                                 Text(
                                         text = "Up Next",
@@ -1234,53 +1281,80 @@ fun ExpandedPlayerSheet(
                                 )
                             }
                             itemsIndexed(
-                                items = queue,
-                                key = { index, queuedSong -> "${index}_${queuedSong.videoId}" },
-                            ) { index, queuedSong ->
+                                items = localQueue,
+                                key = { _, entry -> "q_${entry.uid}" },
+                            ) { index, entry ->
+                                val isDragged = draggedUid == entry.uid
                                 SwipeToRemoveQueueItem(
-                                    enabled = draggedIndex == null,
+                                    enabled = draggedUid == null,
                                     onRemove = {
-                                        viewModel.removeFromQueueAt(index)
-                                        Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
+                                        val removeIdx = localQueue.indexOfFirst { it.uid == entry.uid }
+                                        if (removeIdx >= 0) {
+                                            localQueue.removeAt(removeIdx)
+                                            viewModel.removeFromQueueAt(removeIdx)
+                                            Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
                                 ) {
                                     QueueSongRow(
-                                            song = queuedSong,
-                                            index = index,
-                                            isDragged = draggedIndex == index,
-                                            dragOffset = dragOffset,
+                                            song = entry.song,
+                                            dragKey = entry.uid,
+                                            isDragged = isDragged,
+                                            dragOffset = if (isDragged) dragOffset else 0f,
+                                            modifier = Modifier
+                                                .zIndex(if (isDragged) 2f else 0f)
+                                                .onSizeChanged { size ->
+                                                    if (size.height > 0 && draggedUid == null) {
+                                                        measuredRowHeightPx = size.height.toFloat()
+                                                    }
+                                                },
                                             onSongClick = {
-                                                viewModel.jumpToUpcomingIndex(index)
+                                                val targetIdx = localQueue.indexOfFirst { it.uid == entry.uid }
+                                                if (targetIdx >= 0) {
+                                                    viewModel.jumpToUpcomingIndex(targetIdx)
+                                                }
                                                 showQueue = false
                                             },
                                             viewModel = viewModel,
                                             onDragStart = {
-                                                draggedIndex = index
-                                                dragOffset = 0f
+                                                val startIdx = localQueue.indexOfFirst { it.uid == entry.uid }
+                                                if (startIdx >= 0) {
+                                                    draggedUid = entry.uid
+                                                    dragStartIndex = startIdx
+                                                    dragOffset = 0f
+                                                    NeotuneHaptics.playGestureStart(view)
+                                                }
                                             },
                                             onDragEnd = {
-                                                draggedIndex = null
+                                                val uid = draggedUid
+                                                val from = dragStartIndex
+                                                val to = if (uid != null) localQueue.indexOfFirst { it.uid == uid } else -1
+                                                draggedUid = null
+                                                dragStartIndex = -1
                                                 dragOffset = 0f
+                                                if (from >= 0 && to >= 0 && from != to) {
+                                                    viewModel.moveQueueSong(from, to)
+                                                }
                                             },
                                             onDrag = { delta ->
-                                                val currentDragged = draggedIndex
-                                                if (currentDragged != null) {
-                                                    dragOffset += delta
-                                                    val itemHeightPx = with(density) { 72.dp.toPx() }
-                                                    
-                                                    if (dragOffset > itemHeightPx && currentDragged < queue.size - 1) {
-                                                        viewModel.moveQueueSong(currentDragged, currentDragged + 1)
-                                                        draggedIndex = currentDragged + 1
-                                                        dragOffset -= itemHeightPx
-                                                        NeotuneHaptics.playDragSnap(view)
-                                                    } else if (dragOffset < -itemHeightPx && currentDragged > 0) {
-                                                        viewModel.moveQueueSong(currentDragged, currentDragged - 1)
-                                                        draggedIndex = currentDragged - 1
-                                                        dragOffset += itemHeightPx
-                                                        NeotuneHaptics.playDragSnap(view)
-                                                    }
+                                                val uid = draggedUid ?: return@QueueSongRow
+                                                val curIdx = localQueue.indexOfFirst { it.uid == uid }
+                                                if (curIdx < 0) return@QueueSongRow
+                                                val stepPx = measuredRowHeightPx.coerceAtLeast(1f)
+                                                dragOffset += delta
+                                                val swapThreshold = stepPx * 0.6f
+                                                if (dragOffset > swapThreshold && curIdx < localQueue.lastIndex) {
+                                                    val moved = localQueue.removeAt(curIdx)
+                                                    localQueue.add(curIdx + 1, moved)
+                                                    dragOffset -= stepPx
+                                                    NeotuneHaptics.playDragSnap(view)
+                                                } else if (dragOffset < -swapThreshold && curIdx > 0) {
+                                                    val moved = localQueue.removeAt(curIdx)
+                                                    localQueue.add(curIdx - 1, moved)
+                                                    dragOffset += stepPx
+                                                    NeotuneHaptics.playDragSnap(view)
                                                 }
-                                            }
+                                            },
                                     )
                                 }
                             }
@@ -1766,10 +1840,12 @@ private fun SwipeToRemoveQueueItem(
     }
 }
 
+private data class QueueEntry(val uid: Long, val song: SongResult)
+
 @Composable
 fun QueueSongRow(
     song: SongResult,
-    index: Int,
+    dragKey: Any,
     isDragged: Boolean,
     dragOffset: Float,
     onSongClick: () -> Unit,
@@ -1780,11 +1856,13 @@ fun QueueSongRow(
     onDrag: (Float) -> Unit
 ) {
     var showOptionsSheet by remember { mutableStateOf(false) }
-    
-    // Scale and elevation animation for high premium aesthetics
-    val scale by animateFloatAsState(targetValue = if (isDragged) 1.05f else 1.0f, label = "scale")
-    val elevation = if (isDragged) 8.dp else 0.dp
-    
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnDrag by rememberUpdatedState(onDrag)
+
+    val scale by animateFloatAsState(targetValue = if (isDragged) 1.03f else 1.0f, label = "scale")
+    val elevation = if (isDragged) 10.dp else 0.dp
+
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -1793,15 +1871,15 @@ fun QueueSongRow(
                 scaleY = scale
             }
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .shadow(elevation, shape = RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 if (isDragged) {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f)
                 } else {
                     Color.Transparent
                 }
             )
-            .shadow(elevation, shape = RoundedCornerShape(8.dp))
             .combinedClickable(
                 onClick = onSongClick,
                 onLongClick = { showOptionsSheet = true }
@@ -1881,18 +1959,18 @@ fun QueueSongRow(
                 )
             }
 
-            // Reorder Handle matching visual cues of playlist detail screen
+            // Reorder Handle keyed on stable dragKey with rememberUpdatedState lambdas
             Box(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .pointerInput(Unit) {
+                    .pointerInput(dragKey) {
                         detectDragGestures(
-                            onDragStart = { onDragStart() },
-                            onDragEnd = { onDragEnd() },
-                            onDragCancel = { onDragEnd() },
+                            onDragStart = { latestOnDragStart() },
+                            onDragEnd = { latestOnDragEnd() },
+                            onDragCancel = { latestOnDragEnd() },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                onDrag(dragAmount.y)
+                                latestOnDrag(dragAmount.y)
                             }
                         )
                     },

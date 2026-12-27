@@ -348,65 +348,6 @@ private fun SettingsHubPage(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // Active Theme Summary Banner
-        val styleSubtitle = when (themeStyle) {
-            ThemeStyle.LIQUID_GLASS -> "${glassStyle.label} glass • ${themeMode.label}"
-            ThemeStyle.MATERIAL_YOU -> "${materialPalette.label} palette • ${themeMode.label}"
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .neotuneCardSurface(shape = SettingsCardShape, elevated = true)
-                .clickable { onNavigate(SettingsPage.Appearance) }
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (themeStyle == ThemeStyle.LIQUID_GLASS) {
-                            Icons.Default.AutoAwesome
-                        } else {
-                            Icons.Default.Palette
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = themeStyle.label,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = styleSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .neotunePillSurface(RoundedCornerShape(50), selected = false)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = "Customize",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-
         SettingsGroup(title = "Look & Feel") {
             SettingsNavRow(
                 icon = Icons.Default.Palette,
@@ -520,59 +461,31 @@ private fun AppearanceSettingsPage(viewModel: SearchViewModel) {
             }
         }
 
-        // Theme Mode (System / Light / Dark)
+        // Theme Mode (System / Light / Dark) — sleek single-track segmented control
         SettingsGroup(title = "Appearance Mode") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    val selected = themeMode == mode
-                    val icon = when (mode) {
-                        ThemeMode.SYSTEM -> Icons.Default.Palette
-                        ThemeMode.LIGHT -> Icons.Default.LightMode
-                        ThemeMode.DARK -> Icons.Default.DarkMode
-                    }
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .mochyPressScale(interaction, 0.96f)
-                            .neotunePillSurface(RoundedCornerShape(14.dp), selected = selected)
-                            .clickable(interactionSource = interaction, indication = null) {
-                                NeotuneHaptics.playTick(view)
-                                AppSettings.setThemeMode(mode)
-                            }
-                            .padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = contentColorForPill(selected),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = mode.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = contentColorForPill(selected),
-                            )
+            Box(modifier = Modifier.padding(12.dp)) {
+                SegmentedOptionRow(
+                    options = ThemeMode.entries,
+                    selected = themeMode,
+                    labelFor = { it.label },
+                    iconFor = { mode ->
+                        when (mode) {
+                            ThemeMode.SYSTEM -> Icons.Default.Palette
+                            ThemeMode.LIGHT -> Icons.Default.LightMode
+                            ThemeMode.DARK -> Icons.Default.DarkMode
                         }
-                    }
-                }
+                    },
+                    onSelect = { mode ->
+                        NeotuneHaptics.playTick(view)
+                        AppSettings.setThemeMode(mode)
+                    },
+                )
             }
         }
 
-        // Contextual Theme Settings: Material You OR Liquid Glass
+        // Contextual Theme Settings: Material You Palettes OR Glass Surface density
         if (themeStyle == ThemeStyle.MATERIAL_YOU) {
-            SettingsGroup(title = "Material You Palettes") {
+            SettingsGroup(title = "Color Palette") {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -617,48 +530,24 @@ private fun AppearanceSettingsPage(viewModel: SearchViewModel) {
                 }
             }
         } else {
-            SettingsGroup(title = "Liquid Glass") {
+            SettingsGroup(title = "Glass Surface") {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(
-                        text = "Monochrome frosted glass applies across menus, sheets, dialogs, search, cards, and navigation bars with zero accent tinting.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    SegmentedOptionRow(
+                        options = GlassStyle.entries,
+                        selected = glassStyle,
+                        labelFor = { it.label },
+                        onSelect = { style ->
+                            NeotuneHaptics.playTick(view)
+                            AppSettings.setGlassStyle(style)
+                        },
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GlassStyle.entries.forEach { style ->
-                            val selected = glassStyle == style
-                            val interaction = remember { MutableInteractionSource() }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .mochyPressScale(interaction, 0.96f)
-                                    .neotunePillSurface(RoundedCornerShape(14.dp), selected = selected)
-                                    .clickable(interactionSource = interaction, indication = null) {
-                                        NeotuneHaptics.playTick(view)
-                                        AppSettings.setGlassStyle(style)
-                                    }
-                                    .padding(vertical = 10.dp, horizontal = 6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = style.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = contentColorForPill(selected),
-                                )
-                            }
-                        }
-                    }
                     Text(
                         text = glassStyle.subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     )
                     SettingsDivider()
                     SettingsSwitchRow(
@@ -697,7 +586,43 @@ private fun AppearanceSettingsPage(viewModel: SearchViewModel) {
         }
 
         // Interface & Now Playing Preferences
-        SettingsGroup(title = "Interface & Player") {
+        SettingsGroup(title = "Now Playing Background") {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val activeBg = com.example.neotune.ui.components.NowPlayingBackgroundStyle.fromId(npStyle)
+                val styles = com.example.neotune.ui.components.NowPlayingBackgroundStyle.entries
+                styles.chunked(3).forEach { rowStyles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowStyles.forEach { bgOption ->
+                            NowPlayingBackgroundSwatch(
+                                style = bgOption,
+                                selected = activeBg == bgOption,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    NeotuneHaptics.playTick(view)
+                                    viewModel.setNowPlayingBackgroundStyle(bgOption.id)
+                                },
+                            )
+                        }
+                        repeat(3 - rowStyles.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+                Text(
+                    text = activeBg.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        SettingsGroup(title = "Interface") {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -721,46 +646,188 @@ private fun AppearanceSettingsPage(viewModel: SearchViewModel) {
                         AppSettings.setShowNowPlayingOutputLabel(it)
                     },
                 )
-                SettingsDivider()
-                Text(
-                    text = "Now Playing Background",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("gradient" to "Artwork Gradient", "solid" to "Solid Surface").forEach { (value, label) ->
-                        val selected = npStyle == value
-                        val interaction = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .mochyPressScale(interaction, 0.96f)
-                                .neotunePillSurface(RoundedCornerShape(14.dp), selected = selected)
-                                .clickable(interactionSource = interaction, indication = null) {
-                                    NeotuneHaptics.playTick(view)
-                                    viewModel.setNowPlayingBackgroundStyle(value)
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = contentColorForPill(selected),
-                            )
-                        }
-                    }
-                }
             }
         }
 
         AppIconSettingsGroup()
 
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun <T> SegmentedOptionRow(
+    options: List<T>,
+    selected: T,
+    labelFor: (T) -> String,
+    iconFor: ((T) -> ImageVector)? = null,
+    enabled: Boolean = true,
+    onSelect: (T) -> Unit,
+) {
+    val isGlass = LocalIsLiquidGlassTheme.current
+    val trackColor = if (isGlass) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+    }
+    val thumbColor = if (isGlass) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val activeText = if (isGlass) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(trackColor)
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            val interaction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (isSelected) thumbColor else Color.Transparent)
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = interaction,
+                        indication = null,
+                    ) { onSelect(option) }
+                    .padding(vertical = 9.dp, horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (iconFor != null) {
+                        Icon(
+                            imageVector = iconFor(option),
+                            contentDescription = null,
+                            tint = if (isSelected) activeText else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Text(
+                        text = labelFor(option),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = when {
+                            !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            isSelected -> activeText
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlayingBackgroundSwatch(
+    style: com.example.neotune.ui.components.NowPlayingBackgroundStyle,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(16.dp)
+    val previewBrush = when (style) {
+        com.example.neotune.ui.components.NowPlayingBackgroundStyle.MESH -> Brush.linearGradient(
+            listOf(Color(0xFF8C3B78), Color(0xFF284880), Color(0xFF132E35)),
+        )
+        com.example.neotune.ui.components.NowPlayingBackgroundStyle.GRADIENT -> Brush.verticalGradient(
+            listOf(Color(0xFF4A5C88), Color(0xFF141822)),
+        )
+        com.example.neotune.ui.components.NowPlayingBackgroundStyle.BLURRED -> Brush.radialGradient(
+            listOf(Color(0xFFB56E4A), Color(0xFF3E2A2A), Color(0xFF0E0D10)),
+        )
+        com.example.neotune.ui.components.NowPlayingBackgroundStyle.SOLID -> Brush.verticalGradient(
+            listOf(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.surfaceContainerLow),
+        )
+        com.example.neotune.ui.components.NowPlayingBackgroundStyle.AMOLED -> Brush.verticalGradient(
+            listOf(Color.Black, Color.Black),
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .mochyPressScale(interaction, 0.95f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .clip(shape)
+                .background(previewBrush)
+                .border(
+                    width = if (selected) 2.dp else 0.75.dp,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                    },
+                    shape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (style == com.example.neotune.ui.components.NowPlayingBackgroundStyle.MESH) {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFE08C6A).copy(alpha = 0.45f)),
+                )
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (style == com.example.neotune.ui.components.NowPlayingBackgroundStyle.SOLID) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.White
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = if (style == com.example.neotune.ui.components.NowPlayingBackgroundStyle.SOLID) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            Color.Black
+                        },
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
+        }
+        Text(
+            text = style.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1390,31 +1457,12 @@ private fun SwipeActionRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SwipeSongAction.entries.forEach { action ->
-                val isSelected = selected == action
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .neotunePillSurface(RoundedCornerShape(12.dp), selected = isSelected)
-                        .clickable { onSelect(action) }
-                        .padding(vertical = 9.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = action.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = contentColorForPill(isSelected),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        SegmentedOptionRow(
+            options = SwipeSongAction.entries,
+            selected = selected,
+            labelFor = { it.label },
+            onSelect = onSelect,
+        )
     }
 }
 
@@ -2020,7 +2068,8 @@ private fun SnapshotStatCell(
 ) {
     Column(
         modifier = modifier
-            .neotunePillSurface(RoundedCornerShape(14.dp), selected = false)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f))
             .padding(vertical = 10.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

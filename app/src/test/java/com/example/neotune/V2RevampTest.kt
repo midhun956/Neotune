@@ -150,4 +150,30 @@ class V2RevampTest {
         assertEquals(4, merged["vid3"])
         assertTrue("bad" !in merged)
     }
+
+    @Test
+    fun nowPlayingBackgroundStyles_resolveCleanlyWithExpectedForeground() {
+        assertEquals(
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.MESH,
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.fromId("mesh"),
+        )
+        assertEquals(
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.BLURRED,
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.fromId("blurred"),
+        )
+        assertEquals(
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.AMOLED,
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.fromId("amoled"),
+        )
+        assertEquals(
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.SOLID,
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.fromId("solid"),
+        )
+        assertEquals(
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.GRADIENT,
+            com.example.neotune.ui.components.NowPlayingBackgroundStyle.fromId("unknown"),
+        )
+        assertTrue(com.example.neotune.ui.components.NowPlayingBackgroundStyle.MESH.usesLightForeground)
+        assertTrue(!com.example.neotune.ui.components.NowPlayingBackgroundStyle.SOLID.usesLightForeground)
+    }
 }
