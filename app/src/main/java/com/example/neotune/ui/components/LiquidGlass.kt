@@ -129,7 +129,7 @@ fun Modifier.lightweightLiquidGlass(
     val isGlassTheme = LocalIsLiquidGlassTheme.current
     val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val fill = if (isGlassTheme) {
-        if (isLight) Color.White.copy(alpha = 0.72f) else Color(0xFF1E1E22).copy(alpha = 0.76f)
+        glassTintColor()
     } else {
         fallbackColor
     }

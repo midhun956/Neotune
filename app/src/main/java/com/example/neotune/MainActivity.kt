@@ -448,7 +448,7 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
     val glassVisible = useLiquidGlass && showTabs
     val isHomeFeed = selectedTab == 0 && !showAlbumDetail && !showArtistDetail
     var pillAnimating by remember { mutableStateOf(false) }
-    val liveBackdropActive = glassVisible && !reduceBlur && !playerCoversScreen && (!isHomeFeed || pillAnimating)
+    val liveBackdropActive = glassVisible && !reduceBlur && !playerCoversScreen
     val clearance = remember(glassVisible, hasSelectedSong) {
         derivedStateOf {
             if (!glassVisible) 0.dp
