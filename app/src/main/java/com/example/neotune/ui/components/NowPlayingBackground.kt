@@ -152,11 +152,12 @@ fun NowPlayingBackground(
             Box(
                 modifier = modifier
                     .fillMaxSize()
+                    .background(palette.deep.copy(alpha = 1f))
                     .background(
                         Brush.verticalGradient(
-                            0.0f to palette.primary.copy(alpha = 0.86f),
-                            0.48f to palette.secondary.copy(alpha = 0.62f),
-                            1.0f to palette.deep,
+                            0.0f to palette.primary.copy(alpha = 1f),
+                            0.48f to palette.secondary.copy(alpha = 1f),
+                            1.0f to palette.deep.copy(alpha = 1f),
                         ),
                     ),
             )
@@ -206,7 +207,7 @@ private fun LiveMeshBackground(
     Canvas(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.deep),
+            .background(Color(0xFF08080C)),
     ) {
         val w = size.width
         val h = size.height
@@ -317,9 +318,10 @@ private fun BlurredArtworkBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(Color(0xFF0A0A0D))
             .background(
                 Brush.verticalGradient(
-                    listOf(fallbackPalette.primary.copy(alpha = 0.7f), fallbackPalette.deep),
+                    listOf(fallbackPalette.primary.copy(alpha = 1f), fallbackPalette.deep.copy(alpha = 1f)),
                 ),
             ),
     ) {

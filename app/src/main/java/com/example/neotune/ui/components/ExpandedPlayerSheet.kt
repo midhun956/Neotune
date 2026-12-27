@@ -247,7 +247,7 @@ fun ExpandedPlayerSheet(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.Transparent,
+        color = if (usesLightFg) Color(0xFF08080C) else MaterialTheme.colorScheme.background,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             NowPlayingBackground(
