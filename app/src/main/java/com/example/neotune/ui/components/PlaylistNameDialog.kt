@@ -14,7 +14,7 @@ fun PlaylistNameDialog(
     var input by rememberSaveable(initialName) { mutableStateOf(initialName.orEmpty()) }
     val name = input.trim()
     val duplicate = name != initialName && name in existingNames
-    AlertDialog(
+    NeotuneDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initialName == null) "New playlist" else "Rename playlist") },
         text = {

@@ -295,7 +295,7 @@ fun SongRowItem(
                         Icon(
                                 imageVector = Icons.Filled.CheckCircle,
                                 contentDescription = "Downloaded",
-                                tint = Color(0xFF4CAF50),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(8.dp))

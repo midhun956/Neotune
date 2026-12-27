@@ -440,9 +440,8 @@ fun LibraryScreen(
     // --- Options Modal Bottom Sheet on Long Press ---
     if (showOptionsSheet && activePlaylistForSheet != null) {
         val playlistName = activePlaylistForSheet!!
-        ModalBottomSheet(
+        com.example.neotune.ui.components.NeotuneBottomSheet(
             onDismissRequest = { showOptionsSheet = false },
-            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
                 Text(
@@ -510,7 +509,7 @@ fun LibraryScreen(
 
     if (showDeleteDialog && activePlaylistForSheet != null) {
         val playlistName = activePlaylistForSheet!!
-        AlertDialog(
+        com.example.neotune.ui.components.NeotuneDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text("Delete Playlist") },
             text = { Text("Are you sure you want to delete the playlist \"$playlistName\"? This action cannot be undone.") },

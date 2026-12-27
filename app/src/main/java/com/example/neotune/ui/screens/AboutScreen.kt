@@ -36,8 +36,6 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -46,7 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -62,13 +60,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.neotune.BuildConfig
 import com.example.neotune.data.AppUpdater
 import com.example.neotune.data.AppUpdater.UpdateState
+import com.example.neotune.data.settings.AppSettings
+import com.example.neotune.ui.components.NeotuneHaptics
+import com.example.neotune.ui.components.ReleaseNotesText
+import com.example.neotune.ui.components.neotuneCardSurface
+import com.example.neotune.ui.components.neotunePillSurface
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+private val AboutCardShape = RoundedCornerShape(22.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,8 +85,10 @@ fun AboutScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    val checkOnStartup by AppSettings.checkUpdatesOnStartup.collectAsStateWithLifecycle()
 
     fun checkNow() {
         if (updateState is UpdateState.Checking) return
@@ -94,6 +103,7 @@ fun AboutScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text("About", fontWeight = FontWeight.Bold) },
@@ -116,14 +126,14 @@ fun AboutScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             // Branding header
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .neotuneCardSurface(shape = AboutCardShape, elevated = true),
             ) {
                 Row(
                     modifier = Modifier
@@ -148,11 +158,28 @@ fun AboutScreen(
                     Spacer(Modifier.width(16.dp))
                     Column {
                         val isDev = AppUpdater.isDevVersion()
-                        Text(
-                            text = if (isDev) "NeoTune Dev" else "NeoTune",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = if (isDev) "NeoTune Dev" else "NeoTune",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .neotunePillSurface(RoundedCornerShape(50), selected = false)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = if (isDev) "BETA" else "v2",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         Text(
                             text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                             style = MaterialTheme.typography.bodyMedium,
@@ -167,72 +194,105 @@ fun AboutScreen(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
-
             // Updates section
-            Text(
-                text = "Updates",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Updates",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
 
-            UpdateStatusCard(
-                state = updateState,
-                onCheckAgain = ::checkNow,
-                onDownloadApk = { url -> openUrl(context, url) },
-                onOpenRelease = { url -> openUrl(context, url) },
-            )
+                UpdateStatusCard(
+                    state = updateState,
+                    onCheckAgain = ::checkNow,
+                    onDownloadApk = { url -> openUrl(context, url) },
+                    onOpenRelease = { url -> openUrl(context, url) },
+                )
 
-            Spacer(Modifier.height(24.dp))
-
-            // Links & device info
-            Text(
-                text = "App Info",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            ) {
-                Column {
-                    AboutInfoRow(
-                        icon = Icons.Default.Code,
-                        title = "Source Code",
-                        subtitle = "github.com/${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME}",
-                        onClick = { openUrl(context, AppUpdater.REPO_URL) },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                    val isDev = AppUpdater.isDevVersion()
-                    AboutInfoRow(
-                        icon = Icons.Default.NewReleases,
-                        title = if (isDev) "Dev Release Page" else "All Releases",
-                        subtitle = if (isDev) "Open NeoTune Dev (dev-latest) downloads" else "View changelog and previous builds",
-                        onClick = { openUrl(context, if (isDev) AppUpdater.DEV_RELEASE_URL else AppUpdater.RELEASES_URL) },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                    AboutInfoRow(
-                        icon = Icons.Default.Gavel,
-                        title = "License",
-                        subtitle = "GPL-3.0-or-later",
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                    AboutInfoRow(
-                        icon = Icons.Default.PhoneAndroid,
-                        title = "Device",
-                        subtitle = "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neotuneCardSurface(shape = AboutCardShape),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Check updates on startup",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "Show a popup when a new stable release is published",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = checkOnStartup,
+                            onCheckedChange = {
+                                NeotuneHaptics.playToggle(view, it)
+                                AppSettings.setCheckUpdatesOnStartup(it)
+                            },
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            // Links & device info
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "App Info",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neotuneCardSurface(shape = AboutCardShape),
+                ) {
+                    Column {
+                        AboutInfoRow(
+                            icon = Icons.Default.Code,
+                            title = "Source Code",
+                            subtitle = "github.com/${AppUpdater.REPO_OWNER}/${AppUpdater.REPO_NAME}",
+                            onClick = { openUrl(context, AppUpdater.REPO_URL) },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        val isDev = AppUpdater.isDevVersion()
+                        AboutInfoRow(
+                            icon = Icons.Default.NewReleases,
+                            title = if (isDev) "Dev Release Page" else "All Releases",
+                            subtitle = if (isDev) "Open NeoTune Dev (dev-latest) downloads" else "View changelog and previous builds",
+                            onClick = { openUrl(context, if (isDev) AppUpdater.DEV_RELEASE_URL else AppUpdater.RELEASES_URL) },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        AboutInfoRow(
+                            icon = Icons.Default.Gavel,
+                            title = "License",
+                            subtitle = "GPL-3.0-or-later",
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                        AboutInfoRow(
+                            icon = Icons.Default.PhoneAndroid,
+                            title = "Device",
+                            subtitle = "${Build.MANUFACTURER} ${Build.MODEL} • Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -244,15 +304,13 @@ private fun UpdateStatusCard(
     onDownloadApk: (String) -> Unit,
     onOpenRelease: (String) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (state is UpdateState.UpdateAvailable) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            },
-        ),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neotuneCardSurface(
+                shape = AboutCardShape,
+                elevated = state is UpdateState.UpdateAvailable,
+            ),
     ) {
         Column(
             modifier = Modifier
@@ -335,9 +393,10 @@ private fun UpdateStatusCard(
                     }
 
                     release.apkAsset?.let { apk ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .neotunePillSurface(RoundedCornerShape(12.dp), selected = false),
                         ) {
                             Row(
                                 modifier = Modifier
@@ -365,9 +424,7 @@ private fun UpdateStatusCard(
                     }
 
                     if (release.notes.isNotBlank()) {
-                        com.example.neotune.ui.components.ReleaseNotesText(
-                            markdown = release.notes,
-                        )
+                        ReleaseNotesText(markdown = release.notes)
                     }
 
                     if (release.apkAsset != null) {

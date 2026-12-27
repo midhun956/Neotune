@@ -276,9 +276,10 @@ fun ArtistDetailScreen(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val totalReleases = details.albums.size + details.singlesAndEps.size
                             val statsText = listOfNotNull(
                                 details.topSongs.takeIf { it.isNotEmpty() }?.let { "${it.size} top tracks" },
-                                details.albums.takeIf { it.isNotEmpty() }?.let { "${it.size} releases" },
+                                totalReleases.takeIf { it > 0 }?.let { "$it release${if (it == 1) "" else "s"}" },
                             ).joinToString(" • ")
                             if (statsText.isNotEmpty()) {
                                 Spacer(Modifier.height(2.dp))

@@ -177,6 +177,25 @@ class PlaybackService : MediaSessionService() {
             curve = manualCurve(AppSettings.equalizerBandsDb.value),
             balance = 0f,
         )
+        applyLoudnessNormalization()
+    }
+
+    private fun applyLoudnessNormalization() {
+        val enabled = AppSettings.loudnessNormalization.value
+        val videoId = exoPlayer.currentMediaItem?.mediaId
+        val loudnessDb = if (enabled && !videoId.isNullOrBlank()) {
+            StreamResolver.loudnessDbFor(videoId)
+        } else {
+            null
+        }
+        // YouTube Music reports loudnessDb relative to target (-14 LUFS); positive values are louder
+        // and attenuated cleanly without boosting quiet masters into clipping.
+        val gain = if (loudnessDb != null && loudnessDb > 0.0) {
+            Math.pow(10.0, -loudnessDb / 20.0).toFloat().coerceIn(0.25f, 1.0f)
+        } else {
+            1.0f
+        }
+        exoPlayer.volume = gain
     }
 
     private val playerListener = object : Player.Listener {
@@ -218,6 +237,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            applyLoudnessNormalization()
             publishNerdStats()
         }
 

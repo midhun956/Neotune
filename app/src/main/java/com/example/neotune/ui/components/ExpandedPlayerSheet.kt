@@ -186,13 +186,18 @@ fun ExpandedPlayerSheet(
                 order = listOf(forcedProvider),
             )
         } else {
+            val enabledSources = AppSettings.enabledLyricsSources.value
+            val sourceOrder = AppSettings.lyricsSourceOrder.value
+            val prioritizeWord = AppSettings.lyricsPrioritizeWordSync.value
             LyricsRepository.lyrics(
                 videoId = song.videoId,
                 title = song.title,
                 artist = song.artist ?: "",
                 durationMs = duration,
                 album = song.album,
-                prioritizeSyllableSync = true,
+                sources = enabledSources,
+                order = sourceOrder,
+                prioritizeSyllableSync = prioritizeWord,
             )
         }
         if (result != null && result.lines.isNotEmpty()) {
@@ -567,7 +572,8 @@ fun ExpandedPlayerSheet(
                             )
                         }
                     }
-                    if (!compact) {
+                    val showOutputLabel by AppSettings.showNowPlayingOutputLabel.collectAsStateWithLifecycle()
+                    if (!compact && showOutputLabel) {
                         Spacer(Modifier.height(2.dp))
                         Box(
                             modifier = Modifier.fillMaxWidth(),
@@ -1142,10 +1148,9 @@ fun ExpandedPlayerSheet(
         val queueListState = rememberLazyListState(
             initialFirstVisibleItemIndex = if (queue.isNotEmpty()) historyItemCount else 0,
         )
-        ModalBottomSheet(
+        NeotuneBottomSheet(
                 onDismissRequest = { showQueue = false },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
-                containerColor = MaterialTheme.colorScheme.surface,
                 contentWindowInsets = { WindowInsets(0) },
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -1184,7 +1189,7 @@ fun ExpandedPlayerSheet(
                     Text(
                             text = "No songs in queue or history",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = Color.Gray,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 24.dp + navBottomPad)
                     )
                 } else {
@@ -1288,9 +1293,8 @@ fun ExpandedPlayerSheet(
 
     // 3-Dot Options Bottom Sheet
     if (showMenu) {
-        ModalBottomSheet(
+        NeotuneBottomSheet(
             onDismissRequest = { showMenu = false },
-            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)
@@ -1456,9 +1460,8 @@ fun ExpandedPlayerSheet(
     }
 
     if (showLyricsProviders) {
-        ModalBottomSheet(
+        NeotuneBottomSheet(
             onDismissRequest = { showLyricsProviders = false },
-            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(
                 modifier = Modifier
@@ -1480,6 +1483,7 @@ fun ExpandedPlayerSheet(
                             Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
                         }
                     },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {
                         selectedLyricsProvider = null
                         lyricLines = emptyList()
@@ -1508,6 +1512,7 @@ fun ExpandedPlayerSheet(
                                 }
                             }
                         },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable {
                             selectedLyricsProvider = source
                             lyricLines = emptyList()
@@ -1521,7 +1526,7 @@ fun ExpandedPlayerSheet(
     }
 
     if (showSleepTimer) {
-        AlertDialog(
+        NeotuneDialog(
             onDismissRequest = { showSleepTimer = false },
             title = { Text("Sleep Timer") },
             text = {
@@ -1860,7 +1865,7 @@ fun QueueSongRow(
                 Text(
                     song.artist ?: "Unknown Artist",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1871,7 +1876,7 @@ fun QueueSongRow(
                 Text(
                     song.duration,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
@@ -2056,10 +2061,9 @@ fun SongDetailsBottomSheet(
         }.trim()
     }
 
-    ModalBottomSheet(
+    NeotuneBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier

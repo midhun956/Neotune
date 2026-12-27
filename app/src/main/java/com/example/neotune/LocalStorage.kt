@@ -192,6 +192,16 @@ object LocalStorage {
         return trimmed
     }
 
+    fun savePlayCounts(context: Context, counts: Map<String, Int>) {
+        val trimmed = if (counts.size > MAX_PLAY_COUNT_ENTRIES) {
+            counts.entries.sortedByDescending { it.value }.take(MAX_PLAY_COUNT_ENTRIES).associate { it.key to it.value }
+        } else {
+            counts
+        }
+        val encoded = json.encodeToString(MapSerializer(String.serializer(), Int.serializer()), trimmed)
+        prefs(context).edit().putString(KEY_PLAY_COUNTS, encoded).apply()
+    }
+
     // --- Recent Search Queries ---
     private const val KEY_RECENT_SEARCHES = "recent_searches"
     private const val MAX_RECENT_SEARCHES = 12

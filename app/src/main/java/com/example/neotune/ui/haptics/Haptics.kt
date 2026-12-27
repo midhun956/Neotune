@@ -36,6 +36,7 @@ class Haptics internal constructor(context: Context) {
     private val app = context.applicationContext
 
     fun play(haptic: Haptic) {
+        if (!com.example.neotune.data.settings.AppSettings.hapticsEnabled.value) return
         HapticDevice.of(app)?.play(haptic)
     }
 }

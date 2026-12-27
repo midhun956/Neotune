@@ -34,7 +34,9 @@ import com.example.neotune.data.model.CARD_ART_PX
 import com.example.neotune.data.model.ROW_ART_PX
 import com.example.neotune.ui.components.DownloadsGradientCover
 import com.example.neotune.ui.components.LikedSongsGradientCover
+import com.example.neotune.ui.components.NeotuneBottomSheet
 import com.example.neotune.ui.components.mochyPressScale
+import com.example.neotune.ui.components.neotuneCardSurface
 import com.example.neotune.ui.utils.ArtworkImage
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
@@ -120,7 +122,7 @@ fun YouTubeMusicSeekBar(
                                 Modifier.fillMaxWidth()
                                         .height(trackHeight)
                                         .background(
-                                                color = Color.Gray.copy(alpha = 0.3f),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
                                                 shape = RoundedCornerShape(trackHeight / 2)
                                         )
                                         .align(Alignment.CenterStart)
@@ -132,14 +134,7 @@ fun YouTubeMusicSeekBar(
                                 Modifier.fillMaxWidth(animatedValue)
                                         .height(trackHeight)
                                         .background(
-                                                brush =
-                                                        Brush.horizontalGradient(
-                                                                colors =
-                                                                        listOf(
-                                                                                Color(0xFF3B3BFF),
-                                                                                Color(0xFF6B6BFF)
-                                                                        )
-                                                        ),
+                                                color = MaterialTheme.colorScheme.primary,
                                                 shape = RoundedCornerShape(trackHeight / 2)
                                         )
                                         .align(Alignment.CenterStart)
@@ -160,11 +155,11 @@ fun YouTubeMusicSeekBar(
                                                                 )
                                                 IntOffset(thumbOffset.roundToInt(), 0)
                                         }
-                                        .background(color = Color.White, shape = CircleShape)
+                                        .background(color = MaterialTheme.colorScheme.onPrimary, shape = CircleShape)
                                         .shadow(
                                                 elevation = 4.dp,
                                                 shape = CircleShape,
-                                                spotColor = Color(0xFF3B3BFF).copy(alpha = 0.3f)
+                                                spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
                                         )
                                         .align(Alignment.CenterStart)
                 ) {
@@ -173,7 +168,7 @@ fun YouTubeMusicSeekBar(
                                 modifier =
                                         Modifier.size(10.dp)
                                                 .background(
-                                                        color = Color(0xFF3B3BFF),
+                                                        color = MaterialTheme.colorScheme.primary,
                                                         shape = CircleShape
                                                 )
                                                 .align(Alignment.Center)
@@ -187,7 +182,7 @@ fun MiniPlayerSeekBar(value: Float, modifier: Modifier = Modifier) {
         val animatedValue by
                 animateFloatAsState(
                         targetValue = value,
-                        animationSpec = spring(), // A simple spring animation for smooth progress
+                        animationSpec = spring(),
                         label = "miniSeekBarValue"
                 )
 
@@ -195,8 +190,8 @@ fun MiniPlayerSeekBar(value: Float, modifier: Modifier = Modifier) {
 
         Box(
                 modifier =
-                        modifier.height(trackHeight) // Removed the extra height for gestures
-                                .fillMaxWidth() // The box should just fill the width
+                        modifier.height(trackHeight)
+                                .fillMaxWidth()
         ) {
                 // Background track
                 Box(
@@ -204,7 +199,7 @@ fun MiniPlayerSeekBar(value: Float, modifier: Modifier = Modifier) {
                                 Modifier.fillMaxWidth()
                                         .height(trackHeight)
                                         .background(
-                                                color = Color.Gray,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f),
                                                 shape = RoundedCornerShape(trackHeight / 2)
                                         )
                 )
@@ -215,7 +210,7 @@ fun MiniPlayerSeekBar(value: Float, modifier: Modifier = Modifier) {
                                 Modifier.fillMaxWidth(animatedValue)
                                         .height(trackHeight)
                                         .background(
-                                                color = Color(0xFF3B3BFF),
+                                                color = MaterialTheme.colorScheme.primary,
                                                 shape = RoundedCornerShape(trackHeight / 2)
                                         )
                 )
@@ -399,10 +394,8 @@ fun AddToPlaylistSheet(
         onCreatePlaylist: () -> Unit,
         onDismiss: () -> Unit
 ) {
-    ModalBottomSheet(
+    NeotuneBottomSheet(
             onDismissRequest = onDismiss,
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
         // Header
         Text(
@@ -577,10 +570,8 @@ fun SongOptionsSheet(
         return
     }
 
-    ModalBottomSheet(
+    NeotuneBottomSheet(
             onDismissRequest = onDismiss,
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             // ── Song header row ──────────────────────────────────────────────────
@@ -637,7 +628,7 @@ fun SongOptionsSheet(
                     Icon(
                             imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             contentDescription = if (isLiked) "Unlike" else "Like",
-                            tint = if (isLiked) Color.Red else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            tint = if (isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
                 }
             }
@@ -757,12 +748,12 @@ private fun QuickActionCard(
         modifier: Modifier = Modifier,
         onClick: () -> Unit
 ) {
-    Surface(
+    val cardShape = RoundedCornerShape(16.dp)
+    Box(
             modifier = modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .neotuneCardSurface(shape = cardShape, elevated = true)
                     .clickable { onClick() },
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-            shape = RoundedCornerShape(14.dp)
+            contentAlignment = Alignment.Center,
     ) {
         Column(
                 modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp),

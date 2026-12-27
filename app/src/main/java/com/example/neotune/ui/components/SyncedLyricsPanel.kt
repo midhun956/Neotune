@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -534,10 +535,13 @@ fun SyncedLyricsPanel(
                                     }
                                     .padding(vertical = 4.dp, horizontal = 2.dp),
                             ) {
+                                val fontScale by com.example.neotune.data.settings.AppSettings.lyricsFontSizeScale.collectAsStateWithLifecycle()
+                                val baseSize = if (isSynced) 27f else 20f
+                                val baseLineHeight = if (isSynced) 34f else 28f
                                 val lineStyle = TextStyle(
-                                    fontSize = if (isSynced) 27.sp else 20.sp,
+                                    fontSize = (baseSize * fontScale).sp,
                                     fontWeight = FontWeight.Bold,
-                                    lineHeight = if (isSynced) 34.sp else 28.sp,
+                                    lineHeight = (baseLineHeight * fontScale).sp,
                                     textAlign = textAlign,
                                 )
                                 if (isActive && line.isWordSynced) {

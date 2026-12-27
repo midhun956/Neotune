@@ -104,9 +104,8 @@ fun ArtistPickerSheet(
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(
+    NeotuneBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
             modifier = Modifier
@@ -243,83 +242,82 @@ fun AudioOutputSheet(
     val activeId = selectedDeviceId?.takeIf { id -> routes.any { it.deviceId == id } }
         ?: routes.firstOrNull()?.deviceId
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth(),
+    NeotuneCustomDialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            Text(
+                text = "Audio output",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            if (routes.isEmpty()) {
                 Text(
-                    text = "Audio output",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    text = "Using default system audio output.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 )
-                if (routes.isEmpty()) {
-                    Text(
-                        text = "Using default system audio output.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                    )
-                } else {
-                    routes.forEach { route ->
-                        val isActive = route.deviceId == activeId
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isActive) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+            } else {
+                routes.forEach { route ->
+                    val isActive = route.deviceId == activeId
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .neotunePillSurface(shape = rowShape, selected = isActive)
+                            .clickable {
+                                onSelectDevice(route.deviceId)
+                                onDismiss()
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    onSelectDevice(route.deviceId)
-                                    onDismiss()
-                                },
+                    ) {
+                        val contentTint = if (isActive) {
+                            if (com.example.neotune.ui.theme.LocalIsLiquidGlassTheme.current) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            }
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                        val subTint = contentTint.copy(alpha = if (isActive) 0.78f else 0.65f)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = route.icon,
-                                    contentDescription = null,
-                                    tint = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
+                            Icon(
+                                imageVector = route.icon,
+                                contentDescription = null,
+                                tint = contentTint,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = route.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = contentTint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = route.label,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = route.detail,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (isActive) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Check,
-                                        contentDescription = "Active output",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                Text(
+                                    text = route.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = subTint,
+                                )
+                            }
+                            if (isActive) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "Active output",
+                                    tint = contentTint,
+                                    modifier = Modifier.size(20.dp),
+                                )
                             }
                         }
                     }
@@ -343,7 +341,7 @@ fun UpdateAvailableDialog(
         Formatter.formatShortFileSize(context, it)
     }
 
-    AlertDialog(
+    NeotuneDialog(
         onDismissRequest = onDismiss,
         icon = {
             Box(

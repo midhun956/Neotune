@@ -120,9 +120,20 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val viewModel = viewModel<SearchViewModel>()
-            val themeStyle = viewModel.appThemeStyle.value
-            val amoledAccent = viewModel.amoledAccentColor.value
-            NeotuneTheme(themeStyle = themeStyle, amoledAccent = amoledAccent) {
+            val themeStyle by AppSettings.themeStyle.collectAsStateWithLifecycle()
+            val themeMode by AppSettings.themeMode.collectAsStateWithLifecycle()
+            val glassStyle by AppSettings.glassStyle.collectAsStateWithLifecycle()
+            val materialPalette by AppSettings.materialPalette.collectAsStateWithLifecycle()
+            val pureBlackDark by AppSettings.pureBlackDark.collectAsStateWithLifecycle()
+            val hapticsEnabled by AppSettings.hapticsEnabled.collectAsStateWithLifecycle()
+            NeotuneTheme(
+                themeStyle = themeStyle,
+                themeMode = themeMode,
+                glassStyle = glassStyle,
+                materialPalette = materialPalette,
+                pureBlackDark = pureBlackDark,
+                hapticsEnabled = hapticsEnabled,
+            ) {
                 MainScreen(controllerFuture, viewModel)
             }
         }
@@ -196,8 +207,9 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
     }
 
     var availableUpdate by remember { mutableStateOf<com.example.neotune.data.AppUpdater.ReleaseInfo?>(null) }
-    LaunchedEffect(Unit) {
-        if (BuildConfig.VERSION_NAME.contains("-dev")) return@LaunchedEffect
+    val checkUpdatesOnStartup by AppSettings.checkUpdatesOnStartup.collectAsStateWithLifecycle()
+    LaunchedEffect(checkUpdatesOnStartup) {
+        if (!checkUpdatesOnStartup || BuildConfig.VERSION_NAME.contains("-dev")) return@LaunchedEffect
         delay(600L)
         val result = com.example.neotune.data.AppUpdater.checkForUpdates()
         if (result is com.example.neotune.data.AppUpdater.UpdateState.UpdateAvailable) {
@@ -822,7 +834,8 @@ fun MainScreen(controllerFuture: ListenableFuture<MediaController>, viewModel: S
                     }
                 }
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp,
                 ) {
                     glassTabs.forEachIndexed { index, tab ->
                         NavigationBarItem(

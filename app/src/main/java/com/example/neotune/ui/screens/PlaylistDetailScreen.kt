@@ -319,9 +319,8 @@ fun PlaylistDetailScreen(
 
     // --- Options Modal Bottom Sheet ---
     if (showMoreSheet) {
-        ModalBottomSheet(
+        com.example.neotune.ui.components.NeotuneBottomSheet(
                 onDismissRequest = { showMoreSheet = false },
-                containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)
@@ -382,7 +381,7 @@ fun PlaylistDetailScreen(
 
     // --- Delete Confirmation Dialog ---
     if (showDeleteDialog) {
-        AlertDialog(
+        com.example.neotune.ui.components.NeotuneDialog(
                 onDismissRequest = { showDeleteDialog = false },
                 title = { Text("Delete Playlist") },
                 text = { Text("Are you sure you want to delete the playlist \"$playlistName\"? This action cannot be undone.") },
@@ -622,7 +621,7 @@ private fun PlaylistSongRow(
             Icon(
                     imageVector = Icons.Filled.CheckCircle,
                     contentDescription = "Downloaded",
-                    tint = Color(0xFF4CAF50),
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(8.dp))

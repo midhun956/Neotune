@@ -93,6 +93,8 @@ import com.example.neotune.ui.components.CollectionStatus
 import com.example.neotune.ui.components.LocalAnimationSpeed
 import com.example.neotune.ui.components.LocalDockClearance
 import com.example.neotune.ui.components.LocalReduceMotion
+import com.example.neotune.ui.components.lightweightLiquidGlass
+import com.example.neotune.ui.components.neotunePillSurface
 import com.example.neotune.ui.components.NeotuneHaptics
 import com.example.neotune.ui.components.PlaylistRowItem
 import com.example.neotune.ui.components.SongRowItem
@@ -177,7 +179,8 @@ fun YouTubeMusicSearchScreen(
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
         )
 
-        // Elevated pill search bar
+        // Elevated pill search bar (glass-aware)
+        val isGlass = com.example.neotune.ui.theme.LocalIsLiquidGlassTheme.current
         TextField(
             value = query,
             onValueChange = viewModel::onQueryChange,
@@ -199,10 +202,19 @@ fun YouTubeMusicSearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 10.dp)
-                .border(
-                    width = if (focused) 1.5.dp else 1.dp,
-                    color = focusBorderColor,
-                    shape = RoundedCornerShape(50),
+                .then(
+                    if (isGlass) {
+                        Modifier.lightweightLiquidGlass(
+                            shape = RoundedCornerShape(50),
+                            fallbackColor = MaterialTheme.colorScheme.surfaceContainer,
+                        )
+                    } else {
+                        Modifier.border(
+                            width = if (focused) 1.5.dp else 1.dp,
+                            color = focusBorderColor,
+                            shape = RoundedCornerShape(50),
+                        )
+                    },
                 )
                 .focusRequester(requester)
                 .onFocusChanged { focused = it.isFocused },
@@ -240,8 +252,8 @@ fun YouTubeMusicSearchScreen(
             },
             singleLine = true,
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedContainerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 disabledIndicatorColor = Color.Transparent,
@@ -249,7 +261,7 @@ fun YouTubeMusicSearchScreen(
             shape = RoundedCornerShape(50),
         )
 
-        // Sleek BitChord-style pill filters
+        // Sleek BitChord-style pill filters (glass-aware)
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
@@ -257,15 +269,6 @@ fun YouTubeMusicSearchScreen(
         ) {
             items(viewModel.filters) { filter ->
                 val selected = filter == selectedFilter
-                val containerColor by animateColorAsState(
-                    targetValue = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    animationSpec = tween(scaledDurationMs(180, speed, reduceMotion)),
-                    label = "filterBg",
-                )
                 val contentColor by animateColorAsState(
                     targetValue = if (selected) {
                         MaterialTheme.colorScheme.onPrimary
@@ -276,11 +279,28 @@ fun YouTubeMusicSearchScreen(
                     label = "filterFg",
                 )
                 val interaction = remember { MutableInteractionSource() }
+                val pillShape = RoundedCornerShape(50)
                 Box(
                     modifier = Modifier
                         .mochyPressScale(interaction, 0.94f)
-                        .clip(RoundedCornerShape(50))
-                        .background(containerColor)
+                        .then(
+                            if (isGlass) {
+                                Modifier.neotunePillSurface(shape = pillShape, selected = selected)
+                            } else {
+                                val containerColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    animationSpec = tween(scaledDurationMs(180, speed, reduceMotion)),
+                                    label = "filterBg",
+                                )
+                                Modifier
+                                    .clip(pillShape)
+                                    .background(containerColor)
+                            },
+                        )
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
@@ -295,7 +315,7 @@ fun YouTubeMusicSearchScreen(
                         text = filter,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = contentColor,
+                        color = if (!isGlass && selected) MaterialTheme.colorScheme.onPrimary else contentColor,
                     )
                 }
             }

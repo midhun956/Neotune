@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +83,7 @@ import com.example.neotune.ui.components.NeotuneHaptics
 import com.example.neotune.ui.components.PausedWhileScrolling
 import com.example.neotune.ui.components.ShelfCardsRowSkeleton
 import com.example.neotune.ui.components.ShelfRow
+import com.example.neotune.ui.components.lightweightLiquidGlass
 import com.example.neotune.ui.components.mochyPressScale
 import com.example.neotune.ui.components.scaledSpring
 import com.example.neotune.ui.home.HeroEntry
@@ -142,6 +144,8 @@ fun HomeScreen(
     val recentRowState = rowStateFor("recent")
     val chartsRowState = rowStateFor("charts:${state.chartCountry}")
 
+    val showHero by com.example.neotune.data.settings.AppSettings.showHomeHeroSection.collectAsStateWithLifecycle()
+
     CompositionLocalProvider(LocalArtworkMotion provides artworkMotion) {
         PausedWhileScrolling(listState) {
             PullToRefreshBox(
@@ -158,15 +162,59 @@ fun HomeScreen(
                             .fillMaxSize()
                             .semantics { contentDescription = "home_feed_list" },
                     ) {
-                        item(key = "home_hero_carousel", contentType = "hero") {
-                            HomeHeroCarousel(
-                                entries = heroEntries,
-                                artPx = heroArtPx,
-                                onSongClick = onSongClick,
-                                onSongLongClick = onSongLongClick,
-                                onSearchClick = onSearchClick,
-                                onSettingsClick = onSettingsClick,
-                            )
+                        if (showHero) {
+                            item(key = "home_hero_carousel", contentType = "hero") {
+                                HomeHeroCarousel(
+                                    entries = heroEntries,
+                                    artPx = heroArtPx,
+                                    onSongClick = onSongClick,
+                                    onSongLongClick = onSongLongClick,
+                                    onSearchClick = onSearchClick,
+                                    onSettingsClick = onSettingsClick,
+                                )
+                            }
+                        } else {
+                            item(key = "home_compact_header", contentType = "header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .statusBarsPadding()
+                                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Home",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        IconButton(
+                                            onClick = onSearchClick,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .lightweightLiquidGlass(
+                                                    shape = CircleShape,
+                                                    fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                ),
+                                        ) {
+                                            Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.size(20.dp))
+                                        }
+                                        IconButton(
+                                            onClick = onSettingsClick,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .lightweightLiquidGlass(
+                                                    shape = CircleShape,
+                                                    fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                ),
+                                        ) {
+                                            Icon(Icons.Filled.Settings, contentDescription = "Settings", modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (state.quickPicksSongs.isNotEmpty() || state.isLoadingQuickPicks) {

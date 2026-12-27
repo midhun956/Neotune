@@ -365,12 +365,14 @@ fun FloatingDetailTopBar(
 ) {
     val speed = LocalAnimationSpeed.current
     val reduceMotion = LocalReduceMotion.current
+    val isGlass = com.example.neotune.ui.theme.LocalIsLiquidGlassTheme.current
+    val scrolledBarBg = if (isGlass) {
+        glassSheetContainerColor()
+    } else {
+        MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
+    }
     val barBg by animateColorAsState(
-        targetValue = if (scrolled) {
-            MaterialTheme.colorScheme.background.copy(alpha = 0.94f)
-        } else {
-            Color.Transparent
-        },
+        targetValue = if (scrolled) scrolledBarBg else Color.Transparent,
         animationSpec = tween(scaledDurationMs(220, speed, reduceMotion)),
         label = "floatingTopBarBg",
     )
@@ -395,8 +397,13 @@ fun FloatingDetailTopBar(
             onClick = onBack,
             modifier = Modifier
                 .size(40.dp)
-                .clip(CircleShape)
-                .background(iconBg),
+                .then(
+                    if (!scrolled && isGlass) {
+                        Modifier.lightweightLiquidGlass(shape = CircleShape, fallbackColor = iconBg)
+                    } else {
+                        Modifier.clip(CircleShape).background(iconBg)
+                    },
+                ),
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,

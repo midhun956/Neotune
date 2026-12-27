@@ -1,64 +1,88 @@
 package com.example.neotune.ui.components
 
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
-import android.os.Build
+import com.example.neotune.data.settings.AppSettings
+import com.example.neotune.ui.haptics.Haptic
+import com.example.neotune.ui.haptics.Haptics
 
+/**
+ * App-wide haptic dispatcher that upgrades standard view calls to composed
+ * VibrationEffect primitives via [Haptics] (API 30+) while respecting the
+ * user's [AppSettings.hapticsEnabled] preference.
+ */
 object NeotuneHaptics {
+    private fun playComposed(view: View, haptic: Haptic, fallbackConstant: Int) {
+        if (!AppSettings.hapticsEnabled.value) return
+        runCatching { Haptics(view.context).play(haptic) }
+            .onFailure { view.performHapticFeedback(fallbackConstant) }
+    }
+
     fun playClick(view: View) {
-        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        playComposed(view, Haptic.Tap, HapticFeedbackConstants.VIRTUAL_KEY)
     }
 
     fun playTick(view: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            HapticFeedbackConstants.CLOCK_TICK
         } else {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            HapticFeedbackConstants.KEYBOARD_TAP
         }
+        playComposed(view, Haptic.Tick, fallback)
     }
 
     fun playLongPress(view: View) {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        playComposed(view, Haptic.Select, HapticFeedbackConstants.LONG_PRESS)
     }
 
     fun playConfirm(view: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
         } else {
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            HapticFeedbackConstants.LONG_PRESS
         }
+        playComposed(view, Haptic.ToggleOn, fallback)
     }
 
     fun playReject(view: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.REJECT
         } else {
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            HapticFeedbackConstants.LONG_PRESS
         }
+        playComposed(view, Haptic.ToggleOff, fallback)
     }
 
     fun playGestureStart(view: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.GESTURE_START)
+        val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.GESTURE_START
         } else {
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            HapticFeedbackConstants.VIRTUAL_KEY
         }
+        playComposed(view, Haptic.Tick, fallback)
     }
 
     fun playGestureActivate(view: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE)
+        val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
         } else {
-            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            HapticFeedbackConstants.LONG_PRESS
         }
+        playComposed(view, Haptic.Expand, fallback)
     }
 
     /** Sharp snap impulse when a dragged item crosses a threshold and swaps with its neighbour. */
     fun playDragSnap(view: View) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val fallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CLOCK_TICK
         } else {
-            view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            HapticFeedbackConstants.KEYBOARD_TAP
         }
+        playComposed(view, Haptic.Tick, fallback)
+    }
+
+    fun playToggle(view: View, checked: Boolean) {
+        if (checked) playConfirm(view) else playReject(view)
     }
 }
