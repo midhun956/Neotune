@@ -176,4 +176,14 @@ class V2RevampTest {
         assertTrue(com.example.neotune.ui.components.NowPlayingBackgroundStyle.MESH.usesLightForeground)
         assertTrue(!com.example.neotune.ui.components.NowPlayingBackgroundStyle.SOLID.usesLightForeground)
     }
+
+    @Test
+    fun queueSwapStep_computesThresholdsAndBoundsCorrectly() {
+        val h = 100f
+        assertEquals(0, com.example.neotune.ui.components.computeQueueSwapStep(40f, 0, 3, h))
+        assertEquals(1, com.example.neotune.ui.components.computeQueueSwapStep(55f, 0, 3, h))
+        assertEquals(0, com.example.neotune.ui.components.computeQueueSwapStep(80f, 3, 3, h))
+        assertEquals(-1, com.example.neotune.ui.components.computeQueueSwapStep(-55f, 2, 3, h))
+        assertEquals(0, com.example.neotune.ui.components.computeQueueSwapStep(-80f, 0, 3, h))
+    }
 }

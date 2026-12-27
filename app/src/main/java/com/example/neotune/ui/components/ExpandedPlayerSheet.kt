@@ -319,20 +319,25 @@ fun ExpandedPlayerSheet(
                     }
                 }
                 val artworkBox: @Composable () -> Unit = {
+                    val artShape = remember { RoundedCornerShape(16.dp) }
                     Box(
                         Modifier
                             .size(artSize.coerceAtLeast(0.dp))
                             .graphicsLayer {
                                 scaleX = artScale
                                 scaleY = artScale
+                                shadowElevation = with(density) { (if (isPlaying) 14.dp else 4.dp).toPx() }
+                                shape = artShape
+                                clip = true
+                                ambientShadowColor = Color.Black.copy(alpha = 0.45f)
+                                spotShadowColor = Color.Black.copy(alpha = 0.45f)
                             }
-                            .shadow(if (isPlaying) 16.dp else 6.dp, RoundedCornerShape(16.dp), clip = false)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(contentColor.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
+                            .background(if (playerArtwork.url == null) contentColor.copy(alpha = 0.12f) else Color(0xFF141418)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.MusicNote, null, Modifier.size(64.dp), tint = secondaryContentColor)
-                        if (playerArtwork.url != null) {
+                        if (playerArtwork.url == null) {
+                            Icon(Icons.Default.MusicNote, null, Modifier.size(64.dp), tint = secondaryContentColor)
+                        } else {
                             AsyncImage(
                                 model = playerArtwork.request,
                                 contentDescription = null,
@@ -974,6 +979,7 @@ fun ExpandedPlayerSheet(
                             }
 
                             // 3) Shared morphing artwork: big square <-> compact top-left thumbnail
+                            val morphArtShape = RoundedCornerShape(currentArtCorner)
                             Box(
                                 modifier = Modifier
                                     .offset(x = currentArtX, y = currentArtY)
@@ -981,10 +987,13 @@ fun ExpandedPlayerSheet(
                                     .graphicsLayer {
                                         scaleX = pauseScale
                                         scaleY = pauseScale
+                                        shadowElevation = if (t < 0.9f) currentArtShadow.toPx() * (1f - t * 0.5f) else 0f
+                                        shape = morphArtShape
+                                        clip = true
+                                        ambientShadowColor = Color.Black.copy(alpha = 0.42f)
+                                        spotShadowColor = Color.Black.copy(alpha = 0.42f)
                                     }
-                                    .shadow(currentArtShadow, RoundedCornerShape(currentArtCorner), clip = false)
-                                    .clip(RoundedCornerShape(currentArtCorner))
-                                    .background(contentColor.copy(alpha = 0.12f))
+                                    .background(if (playerArtwork.url == null) contentColor.copy(alpha = 0.12f) else Color(0xFF141418))
                                     .clickable(
                                         enabled = showLyrics,
                                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -995,13 +1004,14 @@ fun ExpandedPlayerSheet(
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(androidx.compose.ui.unit.lerp(64.dp, 22.dp, t)),
-                                    tint = secondaryContentColor,
-                                )
-                                if (playerArtwork.url != null) {
+                                if (playerArtwork.url == null) {
+                                    Icon(
+                                        Icons.Default.MusicNote,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(androidx.compose.ui.unit.lerp(64.dp, 22.dp, t)),
+                                        tint = secondaryContentColor,
+                                    )
+                                } else {
                                     AsyncImage(
                                         model = playerArtwork.request,
                                         contentDescription = if (showLyrics) "Show artwork" else null,
@@ -1165,204 +1175,13 @@ fun ExpandedPlayerSheet(
     }
 
     if (showQueue) {
-        val navBottomPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val queue = viewModel.queue.value
-        val history = viewModel.playbackHistory.value
-        val historyItemCount = if (history.isNotEmpty()) 1 + history.size else 0
-        val queueListState = rememberLazyListState(
-            initialFirstVisibleItemIndex = if (queue.isNotEmpty()) historyItemCount else 0,
+        QueueAndHistorySheet(
+            currentSong = song,
+            isPlaying = isPlaying,
+            autoplayEnabled = autoplayEnabled,
+            viewModel = viewModel,
+            onDismiss = { showQueue = false },
         )
-
-        // Stable unique IDs prevent LazyColumn from destroying the dragged row mid-gesture.
-        val nextUid = remember { mutableLongStateOf(1L) }
-        val localQueue = remember { mutableStateListOf<QueueEntry>() }
-        var draggedUid by remember { mutableStateOf<Long?>(null) }
-        var dragStartIndex by remember { mutableIntStateOf(-1) }
-        var dragOffset by remember { mutableFloatStateOf(0f) }
-        val defaultRowHeightPx = with(LocalDensity.current) { 68.dp.toPx() }
-        var measuredRowHeightPx by remember { mutableFloatStateOf(defaultRowHeightPx) }
-
-        LaunchedEffect(queue) {
-            if (draggedUid == null) {
-                localQueue.clear()
-                queue.forEach { s ->
-                    val id = nextUid.longValue++
-                    localQueue.add(QueueEntry(uid = id, song = s))
-                }
-            }
-        }
-        // Keep initial frame populated immediately on first open before LaunchedEffect runs.
-        if (localQueue.isEmpty() && queue.isNotEmpty() && draggedUid == null) {
-            queue.forEach { s ->
-                val id = nextUid.longValue++
-                localQueue.add(QueueEntry(uid = id, song = s))
-            }
-        }
-
-        NeotuneBottomSheet(
-                onDismissRequest = { showQueue = false },
-                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
-                contentWindowInsets = { WindowInsets(0) },
-        ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Queue & History",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    FilterChip(
-                        selected = autoplayEnabled,
-                        onClick = {
-                            NeotuneHaptics.playTick(view)
-                            viewModel.toggleAutoplay()
-                        },
-                        label = { Text("AutoPlay", maxLines = 1, softWrap = false) },
-                        leadingIcon = {
-                            Icon(Icons.Default.AllInclusive, null, modifier = Modifier.size(16.dp))
-                        },
-                    )
-                }
-
-                if (localQueue.isEmpty() && history.isEmpty()) {
-                    Text(
-                            text = "No songs in queue or history",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 24.dp + navBottomPad)
-                    )
-                } else {
-                    LazyColumn(
-                        state = queueListState,
-                        modifier = Modifier.weight(1f, fill = false),
-                        contentPadding = PaddingValues(bottom = 16.dp + navBottomPad),
-                    ) {
-                        if (history.isNotEmpty()) {
-                            item(key = "history_header") {
-                                Text(
-                                        text = "History",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                )
-                            }
-                            itemsIndexed(
-                                items = history,
-                                key = { index, historySong -> "history_${index}_${historySong.videoId}" },
-                            ) { _, historySong ->
-                                SongRowItem(
-                                        song = historySong,
-                                        onSongClick = {
-                                            viewModel.selectSong(historySong, clearQueue = false)
-                                            showQueue = false
-                                        },
-                                        viewModel = viewModel
-                                )
-                            }
-                        }
-
-                        if (localQueue.isNotEmpty()) {
-                            item(key = "up_next_header") {
-                                Text(
-                                        text = "Up Next",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-                                )
-                            }
-                            itemsIndexed(
-                                items = localQueue,
-                                key = { _, entry -> "q_${entry.uid}" },
-                            ) { index, entry ->
-                                val isDragged = draggedUid == entry.uid
-                                SwipeToRemoveQueueItem(
-                                    enabled = draggedUid == null,
-                                    onRemove = {
-                                        val removeIdx = localQueue.indexOfFirst { it.uid == entry.uid }
-                                        if (removeIdx >= 0) {
-                                            localQueue.removeAt(removeIdx)
-                                            viewModel.removeFromQueueAt(removeIdx)
-                                            Toast.makeText(context, "Removed from queue", Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
-                                ) {
-                                    QueueSongRow(
-                                            song = entry.song,
-                                            dragKey = entry.uid,
-                                            isDragged = isDragged,
-                                            dragOffset = if (isDragged) dragOffset else 0f,
-                                            modifier = Modifier
-                                                .zIndex(if (isDragged) 2f else 0f)
-                                                .onSizeChanged { size ->
-                                                    if (size.height > 0 && draggedUid == null) {
-                                                        measuredRowHeightPx = size.height.toFloat()
-                                                    }
-                                                },
-                                            onSongClick = {
-                                                val targetIdx = localQueue.indexOfFirst { it.uid == entry.uid }
-                                                if (targetIdx >= 0) {
-                                                    viewModel.jumpToUpcomingIndex(targetIdx)
-                                                }
-                                                showQueue = false
-                                            },
-                                            viewModel = viewModel,
-                                            onDragStart = {
-                                                val startIdx = localQueue.indexOfFirst { it.uid == entry.uid }
-                                                if (startIdx >= 0) {
-                                                    draggedUid = entry.uid
-                                                    dragStartIndex = startIdx
-                                                    dragOffset = 0f
-                                                    NeotuneHaptics.playGestureStart(view)
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val uid = draggedUid
-                                                val from = dragStartIndex
-                                                val to = if (uid != null) localQueue.indexOfFirst { it.uid == uid } else -1
-                                                draggedUid = null
-                                                dragStartIndex = -1
-                                                dragOffset = 0f
-                                                if (from >= 0 && to >= 0 && from != to) {
-                                                    viewModel.moveQueueSong(from, to)
-                                                }
-                                            },
-                                            onDrag = { delta ->
-                                                val uid = draggedUid ?: return@QueueSongRow
-                                                val curIdx = localQueue.indexOfFirst { it.uid == uid }
-                                                if (curIdx < 0) return@QueueSongRow
-                                                val stepPx = measuredRowHeightPx.coerceAtLeast(1f)
-                                                dragOffset += delta
-                                                val swapThreshold = stepPx * 0.6f
-                                                if (dragOffset > swapThreshold && curIdx < localQueue.lastIndex) {
-                                                    val moved = localQueue.removeAt(curIdx)
-                                                    localQueue.add(curIdx + 1, moved)
-                                                    dragOffset -= stepPx
-                                                    NeotuneHaptics.playDragSnap(view)
-                                                } else if (dragOffset < -swapThreshold && curIdx > 0) {
-                                                    val moved = localQueue.removeAt(curIdx)
-                                                    localQueue.add(curIdx - 1, moved)
-                                                    dragOffset += stepPx
-                                                    NeotuneHaptics.playDragSnap(view)
-                                                }
-                                            },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // 3-Dot Options Bottom Sheet
@@ -1705,331 +1524,6 @@ private fun OptionItem(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
-
-@Composable
-private fun SwipeToRemoveQueueItem(
-    enabled: Boolean,
-    onRemove: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val speed = LocalAnimationSpeed.current
-    val reduceMotion = LocalReduceMotion.current
-    val offsetX = remember { Animatable(0f) }
-    var triggeredThreshold by remember { mutableStateOf(false) }
-    var removing by remember { mutableStateOf(false) }
-
-    val thresholdPx = with(density) { 68.dp.toPx() }
-    val dismissDistancePx = with(density) { 420.dp.toPx() }
-    val dragValue = offsetX.value
-    val progress = (abs(dragValue) / thresholdPx).coerceIn(0f, 1f)
-    val isPastThreshold = abs(dragValue) >= thresholdPx
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp)),
-    ) {
-        if (abs(dragValue) > 4f) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        MaterialTheme.colorScheme.errorContainer.copy(
-                            alpha = (0.35f + 0.6f * progress).coerceIn(0f, 1f),
-                        ),
-                    )
-                    .padding(horizontal = 20.dp),
-                contentAlignment = if (dragValue > 0f) Alignment.CenterStart else Alignment.CenterEnd,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.graphicsLayer {
-                        val s = 0.85f + 0.18f * progress + if (isPastThreshold) 0.06f else 0f
-                        scaleX = s
-                        scaleY = s
-                        alpha = (0.4f + 0.6f * progress).coerceIn(0f, 1f)
-                    },
-                ) {
-                    if (dragValue < 0f) {
-                        Text(
-                            text = "Remove",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Remove from queue",
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    if (dragValue > 0f) {
-                        Text(
-                            text = "Remove",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer { translationX = dragValue }
-                .draggable(
-                    orientation = Orientation.Horizontal,
-                    enabled = enabled && !removing,
-                    state = rememberDraggableState { delta ->
-                        scope.launch {
-                            val next = (offsetX.value + delta).coerceIn(-dismissDistancePx, dismissDistancePx)
-                            offsetX.snapTo(next)
-                            val crossed = abs(next) >= thresholdPx
-                            if (crossed && !triggeredThreshold) {
-                                NeotuneHaptics.playTick(view)
-                                triggeredThreshold = true
-                            } else if (!crossed) {
-                                triggeredThreshold = false
-                            }
-                        }
-                    },
-                    onDragStopped = {
-                        val current = offsetX.value
-                        if (abs(current) >= thresholdPx) {
-                            removing = true
-                            scope.launch {
-                                if (!reduceMotion) {
-                                    val target = if (current > 0f) dismissDistancePx else -dismissDistancePx
-                                    offsetX.animateTo(
-                                        target,
-                                        animationSpec = tween(scaledDurationMs(160, speed, reduceMotion)),
-                                    )
-                                }
-                                onRemove()
-                            }
-                        } else {
-                            triggeredThreshold = false
-                            scope.launch {
-                                if (reduceMotion) {
-                                    offsetX.snapTo(0f)
-                                } else {
-                                    offsetX.animateTo(
-                                        0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    },
-                ),
-        ) {
-            content()
-        }
-    }
-}
-
-private data class QueueEntry(val uid: Long, val song: SongResult)
-
-@Composable
-fun QueueSongRow(
-    song: SongResult,
-    dragKey: Any,
-    isDragged: Boolean,
-    dragOffset: Float,
-    onSongClick: () -> Unit,
-    viewModel: SearchViewModel,
-    modifier: Modifier = Modifier,
-    onDragStart: () -> Unit,
-    onDragEnd: () -> Unit,
-    onDrag: (Float) -> Unit
-) {
-    var showOptionsSheet by remember { mutableStateOf(false) }
-    val latestOnDragStart by rememberUpdatedState(onDragStart)
-    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
-    val latestOnDrag by rememberUpdatedState(onDrag)
-
-    val scale by animateFloatAsState(targetValue = if (isDragged) 1.03f else 1.0f, label = "scale")
-    val elevation = if (isDragged) 10.dp else 0.dp
-
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                translationY = if (isDragged) dragOffset else 0f
-                scaleX = scale
-                scaleY = scale
-            }
-            .fillMaxWidth()
-            .shadow(elevation, shape = RoundedCornerShape(10.dp))
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (isDragged) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f)
-                } else {
-                    Color.Transparent
-                }
-            )
-            .combinedClickable(
-                onClick = onSongClick,
-                onLongClick = { showOptionsSheet = true }
-            )
-            .padding(horizontal = 8.dp, vertical = 8.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val rowContext = LocalContext.current
-            val rowDensity = LocalDensity.current.density
-            val rowArtPx = remember(rowDensity) { scaledArtPx(ROW_ART_PX, rowDensity) }
-            val queueArtRequest = remember(rowContext, song.thumbnailUrl, rowArtPx) {
-                song.thumbnailUrl.artworkAt(rowArtPx)?.let { url ->
-                    ImageRequest.Builder(rowContext)
-                        .data(url)
-                        .size(rowArtPx)
-                        .precision(Precision.INEXACT)
-                        .build()
-                }
-            }
-            // Thumbnail
-            if (queueArtRequest != null) {
-                AsyncImage(
-                    model = queueArtRequest,
-                    contentDescription = song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.MusicNote,
-                        contentDescription = "Song",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            
-            Spacer(Modifier.width(16.dp))
-            
-            // Details
-            Column(Modifier.weight(1f)) {
-                Text(
-                    song.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    song.artist ?: "Unknown Artist",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            // Duration
-            if (song.duration != null) {
-                Text(
-                    song.duration,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-            }
-
-            // Reorder Handle keyed on stable dragKey with rememberUpdatedState lambdas
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .pointerInput(dragKey) {
-                        detectDragGestures(
-                            onDragStart = { latestOnDragStart() },
-                            onDragEnd = { latestOnDragEnd() },
-                            onDragCancel = { latestOnDragEnd() },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                latestOnDrag(dragAmount.y)
-                            }
-                        )
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.DragHandle,
-                    contentDescription = "Drag to reorder",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
-    }
-
-    if (showOptionsSheet) {
-        val isDownloaded = viewModel.downloadedSongs.value.containsKey(song.videoId)
-        val isDownloading = viewModel.activeDownloads.value.contains(song.videoId)
-        SongOptionsSheet(
-                song = song,
-                isLiked = viewModel.isLiked(song),
-                onDismiss = { showOptionsSheet = false },
-                onPlayNext = { viewModel.playNext(song) },
-                onAddToPlaylist = {
-                    viewModel.songToAddToPlaylist.value = song
-                    viewModel.showAddToPlaylistSheet.value = true
-                    showOptionsSheet = false
-                },
-                onAddToQueue = {
-                    viewModel.addToQueue(song)
-                    showOptionsSheet = false
-                },
-                onLike = {
-                    viewModel.toggleLike(song)
-                    showOptionsSheet = false
-                },
-                onViewArtist = {
-                    viewModel.openArtistForSong(song)
-                    showOptionsSheet = false
-                },
-                onViewArtistName = { artistName ->
-                    viewModel.openArtistByName(artistName, song)
-                    showOptionsSheet = false
-                },
-                onViewAlbum = {
-                    viewModel.openAlbumForSong(song)
-                    showOptionsSheet = false
-                },
-                onSongDetails = {
-                    viewModel.songForDetails.value = song
-                    showOptionsSheet = false
-                },
-                isDownloaded = isDownloaded,
-                isDownloading = isDownloading,
-                onDownloadToggle = {
-                    viewModel.toggleDownload(song)
-                    showOptionsSheet = false
-                }
-        )
     }
 }
 

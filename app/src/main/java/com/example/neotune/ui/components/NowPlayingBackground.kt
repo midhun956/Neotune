@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -149,17 +150,9 @@ fun NowPlayingBackground(
         }
 
         NowPlayingBackgroundStyle.GRADIENT -> {
-            Box(
-                modifier = modifier
-                    .fillMaxSize()
-                    .background(palette.deep.copy(alpha = 1f))
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to palette.primary.copy(alpha = 1f),
-                            0.48f to palette.secondary.copy(alpha = 1f),
-                            1.0f to palette.deep.copy(alpha = 1f),
-                        ),
-                    ),
+            DitheredVerticalGradientBackground(
+                palette = palette,
+                modifier = modifier,
             )
         }
 
@@ -182,6 +175,62 @@ fun NowPlayingBackground(
 }
 
 @Composable
+private fun DitheredVerticalGradientBackground(
+    palette: ArtworkPaletteColors,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.deep.copy(alpha = 1f)),
+    ) {
+        val h = size.height
+        val w = size.width
+        val stops = floatArrayOf(0f, 0.25f, 0.52f, 0.78f, 1f)
+        val colors = intArrayOf(
+            colorToArgbInt(palette.primary, 1f),
+            colorToArgbInt(lerpColor(palette.primary, palette.secondary, 0.45f), 1f),
+            colorToArgbInt(palette.secondary, 1f),
+            colorToArgbInt(lerpColor(palette.secondary, palette.deep, 0.58f), 1f),
+            colorToArgbInt(palette.deep, 1f),
+        )
+        drawContext.canvas.nativeCanvas.drawRect(
+            0f,
+            0f,
+            w,
+            h,
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.DITHER_FLAG).apply {
+                isDither = true
+                shader = android.graphics.LinearGradient(
+                    0f,
+                    0f,
+                    0f,
+                    h,
+                    colors,
+                    stops,
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+            },
+        )
+    }
+}
+
+private fun lerpColor(a: Color, b: Color, t: Float): Color = Color(
+    red = a.red + (b.red - a.red) * t,
+    green = a.green + (b.green - a.green) * t,
+    blue = a.blue + (b.blue - a.blue) * t,
+    alpha = 1f,
+)
+
+private fun colorToArgbInt(color: Color, alphaOverride: Float): Int =
+    android.graphics.Color.argb(
+        (alphaOverride.coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+        (color.red.coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+        (color.green.coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+        (color.blue.coerceIn(0f, 1f) * 255f + 0.5f).toInt(),
+    )
+
+@Composable
 private fun LiveMeshBackground(
     palette: ArtworkPaletteColors,
     isPlaying: Boolean,
@@ -190,6 +239,18 @@ private fun LiveMeshBackground(
     val speed = LocalAnimationSpeed.current
     val reduceMotion = LocalReduceMotion.current
     var phase by remember { mutableFloatStateOf(0f) }
+
+    // Reusable dithered paints avoid per-frame allocations at 120Hz.
+    val orbPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.DITHER_FLAG).apply {
+            isDither = true
+        }
+    }
+    val rectPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.DITHER_FLAG).apply {
+            isDither = true
+        }
+    }
 
     LaunchedEffect(isPlaying, reduceMotion, speed) {
         if (!isPlaying || reduceMotion) return@LaunchedEffect
@@ -212,80 +273,98 @@ private fun LiveMeshBackground(
         val w = size.width
         val h = size.height
         val maxDim = maxOf(w, h)
+        val nativeCanvas = drawContext.canvas.nativeCanvas
 
-        // Subtle base wash so corners never drop flat black abruptly
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to palette.secondary.copy(alpha = 0.55f),
-                0.55f to palette.deep.copy(alpha = 0.90f),
-                1f to Color(0xFF070709),
+        // Smooth dithered base wash
+        rectPaint.shader = android.graphics.LinearGradient(
+            0f,
+            0f,
+            0f,
+            h,
+            intArrayOf(
+                colorToArgbInt(palette.secondary, 0.58f),
+                colorToArgbInt(lerpColor(palette.secondary, palette.deep, 0.65f), 0.85f),
+                colorToArgbInt(palette.deep, 0.96f),
+                colorToArgbInt(Color(0xFF07070A), 1f),
             ),
+            floatArrayOf(0f, 0.38f, 0.72f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
         )
+        nativeCanvas.drawRect(0f, 0f, w, h, rectPaint)
 
-        fun drawOrb(center: Offset, radius: Float, color: Color, alpha: Float) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = alpha), color.copy(alpha = alpha * 0.35f), Color.Transparent),
-                    center = center,
-                    radius = radius,
+        // 6-stop smooth cubic falloff + native dithering eliminates concentric 8-bit banding.
+        val orbStops = floatArrayOf(0f, 0.22f, 0.44f, 0.66f, 0.84f, 1f)
+        fun drawOrb(cx: Float, cy: Float, radius: Float, color: Color, alpha: Float) {
+            orbPaint.shader = android.graphics.RadialGradient(
+                cx,
+                cy,
+                radius,
+                intArrayOf(
+                    colorToArgbInt(color, alpha),
+                    colorToArgbInt(color, alpha * 0.76f),
+                    colorToArgbInt(color, alpha * 0.46f),
+                    colorToArgbInt(color, alpha * 0.22f),
+                    colorToArgbInt(color, alpha * 0.07f),
+                    colorToArgbInt(color, 0f),
                 ),
-                radius = radius,
-                center = center,
+                orbStops,
+                android.graphics.Shader.TileMode.CLAMP,
             )
+            nativeCanvas.drawCircle(cx, cy, radius, orbPaint)
         }
 
         // Orb 1 — dominant vibrant glow drifting across upper-left to center
         drawOrb(
-            center = Offset(
-                x = w * (0.28f + 0.26f * sin(phase)),
-                y = h * (0.22f + 0.14f * cos(phase * 0.9f)),
-            ),
-            radius = maxDim * 0.72f,
+            cx = w * (0.28f + 0.26f * sin(phase)),
+            cy = h * (0.22f + 0.14f * cos(phase * 0.9f)),
+            radius = maxDim * 0.78f,
             color = palette.primary,
-            alpha = 0.78f,
+            alpha = 0.74f,
         )
 
         // Orb 2 — secondary deep chroma drifting across right mid-screen
         drawOrb(
-            center = Offset(
-                x = w * (0.78f + 0.18f * cos(phase + 1.4f)),
-                y = h * (0.42f + 0.20f * sin(phase * 1.1f + 0.8f)),
-            ),
-            radius = maxDim * 0.68f,
+            cx = w * (0.78f + 0.18f * cos(phase + 1.4f)),
+            cy = h * (0.42f + 0.20f * sin(phase * 1.1f + 0.8f)),
+            radius = maxDim * 0.74f,
             color = palette.secondary,
-            alpha = 0.68f,
+            alpha = 0.66f,
         )
 
         // Orb 3 — warm/muted accent weaving softly near lower-left
         drawOrb(
-            center = Offset(
-                x = w * (0.34f + 0.28f * cos(phase * 0.8f + 2.7f)),
-                y = h * (0.68f + 0.16f * sin(phase + 2.1f)),
-            ),
-            radius = maxDim * 0.64f,
+            cx = w * (0.34f + 0.28f * cos(phase * 0.8f + 2.7f)),
+            cy = h * (0.68f + 0.16f * sin(phase + 2.1f)),
+            radius = maxDim * 0.70f,
             color = palette.accent,
-            alpha = 0.56f,
+            alpha = 0.52f,
         )
 
         // Orb 4 — soft upper-right highlight breathing gently
         drawOrb(
-            center = Offset(
-                x = w * (0.72f + 0.20f * sin(phase * 0.7f + 3.8f)),
-                y = h * (0.16f + 0.12f * cos(phase * 1.2f + 2.5f)),
-            ),
-            radius = maxDim * 0.54f,
+            cx = w * (0.72f + 0.20f * sin(phase * 0.7f + 3.8f)),
+            cy = h * (0.16f + 0.12f * cos(phase * 1.2f + 2.5f)),
+            radius = maxDim * 0.62f,
             color = palette.primary,
-            alpha = 0.45f,
+            alpha = 0.42f,
         )
 
-        // Subtle legibility scrim so lyrics and controls stay crisp on bright covers
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to Color.Black.copy(alpha = 0.16f),
-                0.5f to Color.Black.copy(alpha = 0.28f),
-                1f to Color.Black.copy(alpha = 0.52f),
+        // Dithered legibility scrim so lyrics and controls stay crisp on bright covers
+        rectPaint.shader = android.graphics.LinearGradient(
+            0f,
+            0f,
+            0f,
+            h,
+            intArrayOf(
+                colorToArgbInt(Color.Black, 0.14f),
+                colorToArgbInt(Color.Black, 0.24f),
+                colorToArgbInt(Color.Black, 0.42f),
+                colorToArgbInt(Color.Black, 0.54f),
             ),
+            floatArrayOf(0f, 0.35f, 0.72f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
         )
+        nativeCanvas.drawRect(0f, 0f, w, h, rectPaint)
     }
 }
 
